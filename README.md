@@ -54,7 +54,7 @@ Tested here: the full flow with the simulated model (`python -m unittest tests.t
 
 ## The talk deck
 
-`deck/voice-agent-lying.html` is the 13 slide talk as one offline file: fonts are embedded, so it works with no internet.
+`deck/voice-agent-lying.html` is the 20 slide talk as one offline file: fonts are embedded, so it works with no internet.
 Open it in a browser. Arrow keys or space to move, `N` for speaker notes, `F` for full screen. The mouse cursor hides itself after 1.5 seconds.
 Slide sources are in `deck/src`. Edit them, then run `python deck/build_deck.py` to rebuild the file.
 

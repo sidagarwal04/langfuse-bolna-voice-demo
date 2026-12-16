@@ -101,3 +101,9 @@ section { counter-increment: page; }
 .code.hot { border: 2px solid #E5484D; }
 .code.gold { border: 2px solid #F5C518; }
 .s .code p { font-family: 'Courier Prime', 'Courier New', monospace; font-size: 27px; line-height: 1.5; color: #C9C3B6; }
+
+/* ---------- alert ---------- */
+.glitch { animation: glitch 1200ms steps(1, end) both; animation-delay: 200ms; }
+@keyframes glitch { 0% { transform: translateX(0px) skewX(0deg); text-shadow: 0 0 0 #E5484D; } 30% { transform: translateX(-14px) skewX(-8deg); text-shadow: 8px 0 0 #E5484D; } 65% { transform: translateX(10px) skewX(6deg); text-shadow: -8px 0 0 #E5484D; } 100% { transform: translateX(0px) skewX(0deg); text-shadow: 0 0 0 #E5484D; } }
+.alarm { animation: alarm 1400ms ease-in-out infinite alternate; }
+@keyframes alarm { from { box-shadow: 0 0 0px #E5484D; border-color: #5A1E22; } to { box-shadow: 0 0 64px #E5484D; border-color: #E5484D; } }

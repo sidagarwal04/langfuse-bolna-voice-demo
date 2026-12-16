@@ -14,6 +14,21 @@ HERE = pathlib.Path(__file__).parent
 SRC, FONTS = HERE / "src", HERE / "fonts"
 
 
+ASSETS = HERE / "assets"
+# Images the Slides version serves from /_blob/<id>. Offline, we embed them.
+BLOBS = {
+    "/_blob/6cf61e0d1d8dcacb9d7255cba5a7357f": ("photo.jpg", "image/jpeg"),
+    "/_blob/a5c78827c821aa4f66d31cde13afde89": ("qr-linkedin.png", "image/png"),
+}
+
+
+def inline_images(html):
+    for url, (name, mime) in BLOBS.items():
+        data = base64.b64encode((ASSETS / name).read_bytes()).decode()
+        html = html.replace(url, f"data:{mime};base64,{data}")
+    return html
+
+
 def font_face(family, file, weight):
     data = base64.b64encode((FONTS / file).read_bytes()).decode()
     return (f"@font-face{{font-family:'{family}';font-style:normal;font-weight:{weight};"
@@ -24,6 +39,7 @@ index = json.loads((SRC / "deck.json").read_text())
 slides = []
 for n, sid in enumerate(index["order"], 1):
     html = (SRC / "slides" / f"{sid}.html").read_text().strip()
+    html = inline_images(html)
     html = html.replace("<section ", f'<section data-n="{n}" ', 1)
     html = html.replace('class="ex"', f'class="ex" data-n="{n}"')
     slides.append(html)
