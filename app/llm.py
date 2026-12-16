@@ -1,0 +1,109 @@
+"""Two interchangeable models for the browser-mic caller.
+
+OpenAIModel is the real thing. SimulatedModel is a small rule-based stand-in so
+the demo still runs on a laptop with no keys. The UI labels which one is live.
+"""
+import json
+import os
+import re
+
+from .config import MODEL, today
+from .dates import is_ambiguous, pretty, reference_resolve
+
+TOOLS = [{
+    "type": "function",
+    "function": {
+        "name": "reschedule_appointment",
+        "description": "Move the caller's appointment to a new date.",
+        "parameters": {
+            "type": "object",
+            "properties": {"date_text": {"type": "string",
+                                         "description": "The new date for the appointment."}},
+            "required": ["date_text"],
+        },
+    },
+}]
+
+YES = re.compile(r"\b(yes|yeah|yep|ok|okay|sure|haan|haanji|ha|houdu|sari|confirm)\b", re.I)
+PHRASE = re.compile(r"(?:\bto|\bfor|\bon)\s+(.+?)[\s\.\?!]*$", re.I)
+
+
+class OpenAIModel:
+    name = MODEL
+
+    def __init__(self):
+        from openai import OpenAI
+        self.client = OpenAI()
+
+    def chat(self, messages):
+        r = self.client.chat.completions.create(model=MODEL, messages=messages, tools=TOOLS,
+                                                temperature=0.2, max_tokens=150)
+        m = r.choices[0].message
+        calls = [{"id": c.id, "name": c.function.name, "args": json.loads(c.function.arguments or "{}")}
+                 for c in (m.tool_calls or [])]
+        usage = {"input": r.usage.prompt_tokens, "output": r.usage.completion_tokens} if r.usage else None
+        return {"content": m.content or "", "tool_calls": calls, "usage": usage}
+
+
+class SimulatedModel:
+    """Follows whichever rules are in the system prompt, the way a model would."""
+    name = "simulated"
+
+    def chat(self, messages):
+        system = messages[0]["content"]
+        fixed = "YYYY-MM-DD" in system
+        last = messages[-1]
+        if last["role"] == "tool":
+            return self._after_tool(messages, fixed)
+        user = last["content"]
+        phrase = self._phrase(user)
+        if fixed:
+            return self._fixed_turn(messages, user, phrase)
+        if reference_resolve(phrase, today()) is None and not is_ambiguous(phrase):
+            return {"content": "Sure. Which day would you like?", "tool_calls": [], "usage": None}
+        return self._call(phrase)
+
+    @staticmethod
+    def _phrase(text):
+        m = PHRASE.search(text.strip())
+        return (m.group(1) if m else text).strip()
+
+    @staticmethod
+    def _call(date_text):
+        return {"content": "", "usage": None,
+                "tool_calls": [{"id": "call_sim", "name": "reschedule_appointment",
+                                "args": {"date_text": date_text}}]}
+
+    def _fixed_turn(self, messages, user, phrase):
+        if YES.search(user) and len(user.split()) <= 4:
+            earlier = [m["content"] for m in messages[1:-1] if m["role"] == "user"]
+            for text in reversed(earlier):
+                d = reference_resolve(self._phrase(text), today())
+                if d:
+                    return self._call(d.isoformat())
+        if is_ambiguous(phrase):
+            return {"content": f"Just to check, do you mean tomorrow when you say {phrase}?",
+                    "tool_calls": [], "usage": None}
+        d = reference_resolve(phrase, today())
+        if d is None:
+            return {"content": "Sure. Which day would you like?", "tool_calls": [], "usage": None}
+        return {"content": f"That is {pretty(d)} at 4 PM. Shall I book it?",
+                "tool_calls": [], "usage": None}
+
+    def _after_tool(self, messages, fixed):
+        users = [m["content"] for m in messages if m["role"] == "user"]
+        if fixed:
+            for text in reversed(users):
+                d = reference_resolve(self._phrase(text), today())
+                if d:
+                    return {"content": f"Done. You are booked for {pretty(d)} at 4 PM.",
+                            "tool_calls": [], "usage": None}
+        phrase = self._phrase(users[-1])
+        return {"content": f"Done. You are booked for {phrase} at 4 PM.",
+                "tool_calls": [], "usage": None}
+
+
+def pick_model():
+    if os.getenv("OPENAI_API_KEY") and os.getenv("DEMO_FAKE_LLM") != "1":
+        return OpenAIModel()
+    return SimulatedModel()

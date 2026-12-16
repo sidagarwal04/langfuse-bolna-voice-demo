@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice AI Mixer demo</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Inconsolata:wght@400;600&display=swap">
+<style>
+:root{--ink:#161600;--panel:#1F1F08;--line:#3A3A1E;--yellow:#FBFF56;--pale:#FEFFBA;--text:#F5F5EE;--soft:#CFCFBF;--mute:#A3A38E;--warn:#FF9F5A}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+body{margin:0;background:var(--ink);color:var(--text);font:16px/1.45 Inter,system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;padding:18px 28px;border-bottom:1px solid var(--line)}
+header h1{font-size:20px;font-weight:800;letter-spacing:-.01em;margin:0 auto 0 0}
+header h1 span{background:var(--yellow);color:var(--ink);padding:1px 8px}
+.pill{font-size:13px;font-weight:600;padding:5px 12px;border-radius:999px;border:1px solid var(--line);color:var(--soft)}
+.pill b{color:var(--yellow)}
+button{font:inherit;cursor:pointer;border:0;border-radius:4px;padding:9px 16px;font-weight:600;background:var(--yellow);color:var(--ink)}
+button.ghost{background:transparent;color:var(--yellow);border:1px solid var(--yellow)}
+button:disabled{opacity:.4;cursor:default}
+main{display:grid;grid-template-columns:minmax(300px,1fr) minmax(300px,1fr) minmax(340px,1.25fr);gap:20px;padding:20px 28px}
+@media(max-width:1100px){main{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:20px;display:flex;flex-direction:column;gap:14px;min-height:540px}
+.card h2{margin:0;font-size:13px;letter-spacing:.08em;font-weight:600;color:var(--yellow)}
+.card .sub{margin:-8px 0 0;color:var(--mute);font-size:14px}
+select,input[type=text]{font:inherit;background:var(--ink);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:9px 12px;width:100%}
+.mic{width:96px;height:96px;border-radius:50%;align-self:center;font-size:15px;line-height:1.2}
+.mic.on{background:var(--text);box-shadow:0 0 0 8px rgba(251,255,86,.25)}
+.hint{text-align:center;color:var(--mute);font-size:14px;min-height:20px}
+.chat{display:flex;flex-direction:column;gap:8px;overflow:auto;flex:1}
+.bub{padding:10px 14px;border-radius:4px;max-width:92%;border:1px solid var(--line)}
+.bub.caller{align-self:flex-end;background:var(--ink)}
+.bub.agent{align-self:flex-start;background:#2A2A10}
+.bub small{display:block;font-size:11px;letter-spacing:.08em;color:var(--mute);font-weight:600}
+.kv{display:flex;gap:10px;flex-wrap:wrap}
+.chip{font-size:14px;font-weight:700;padding:5px 14px;border-radius:999px;background:var(--yellow);color:var(--ink)}
+.chip.line{background:transparent;color:var(--yellow);border:1px solid var(--yellow)}
+.chip.bad{background:var(--warn);color:var(--ink)}
+.tx{font:15px/1.5 Inconsolata,monospace;color:var(--soft);white-space:pre-wrap;background:var(--ink);border:1px solid var(--line);border-radius:4px;padding:12px;min-height:90px}
+.cal{border:1px solid var(--line);border-radius:4px;padding:14px;background:var(--ink)}
+.cal b{font-size:20px;color:var(--text)}
+.dark{flex:1;display:grid;place-items:center;text-align:center;color:var(--mute);border:1px dashed var(--line);border-radius:4px;padding:30px}
+ul.tree{list-style:none;margin:0;padding-left:16px;border-left:1px solid var(--line)}
+ul.tree.root{padding-left:0;border:0}
+ul.tree li{margin:8px 0}
+.row{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.kind{font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--ink);background:var(--soft);padding:1px 7px;border-radius:3px;text-transform:uppercase}
+li.warn>.row .kind{background:var(--warn)}
+li.err>.row .kind{background:#ff6b6b}
+.ms{margin-left:auto;color:var(--mute);font-size:13px}
+.msg{color:var(--warn);font-weight:600;font-size:14px;margin:2px 0 0 2px}
+pre{margin:4px 0 0;font:13.5px/1.45 Inconsolata,monospace;color:var(--pale);background:var(--ink);border:1px solid var(--line);border-radius:4px;padding:8px 10px;white-space:pre-wrap;word-break:break-word}
+li.warn>pre{border-color:var(--warn)}
+.links{display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:14px;color:var(--mute)}
+a{color:var(--yellow)}
+.scores{display:flex;gap:8px;flex-wrap:wrap}
+.legend{color:var(--mute);font-size:13px}
+#lf-body{display:flex;flex-direction:column;gap:12px;overflow:auto}
+</style>
+</head>
+<body>
+<header>
+  <h1><span>Rescheduler</span> voice agent</h1>
+  <span class="pill">Prompt <b id="p-name">...</b></span>
+  <span class="pill">Model <b id="p-model">...</b></span>
+  <span class="pill">Langfuse <b id="p-lf">...</b></span>
+  <span class="pill" id="p-today"></span>
+  <button class="ghost" id="promote">Promote Fixed prompt</button>
+</header>
+
+<main>
+  <section class="card" id="caller">
+    <h2>CALLER</h2>
+    <p class="sub">Speak, or type if your browser has no speech support.</p>
+    <select id="lang" aria-label="Caller language">
+      <option value="en-IN">English (India)</option>
+      <option value="hi-IN">Hindi</option>
+      <option value="kn-IN">Kannada</option>
+    </select>
+    <div class="kv">
+      <button id="start">Start call</button>
+      <button class="ghost" id="end" disabled>End call</button>
+      <label class="pill"><input type="checkbox" id="voice" checked> Agent speaks</label>
+    </div>
+    <button class="mic ghost" id="mic" disabled>Mic off</button>
+    <div class="hint" id="hint"></div>
+    <div class="chat" id="chat"></div>
+    <div class="kv" style="flex-wrap:nowrap"><input type="text" id="typed" placeholder="Or type what the caller says" disabled><button id="send" disabled>Send</button></div>
+  </section>
+
+  <section class="card" id="dash">
+    <h2>WHAT THE VOICE PLATFORM SHOWS</h2>
+    <p class="sub">Call status, transcript and the clinic calendar.</p>
+    <div class="kv"><span class="chip line" id="d-status">no call</span><span class="chip line" id="d-errors">errors: 0</span><span class="chip line" id="d-dur">0 s</span></div>
+    <div class="tx" id="d-tx">The transcript appears here.</div>
+    <h2 style="margin-top:6px">CLINIC CALENDAR</h2>
+    <div class="cal" id="d-cal">Priya Nair, Thursday, 17 December, 4 PM</div>
+  </section>
+
+  <section class="card" id="lf">
+    <h2>WHAT LANGFUSE SHOWS</h2>
+    <div class="kv"><button id="lights">Open the trace</button>
+      <label class="pill"><input type="checkbox" id="follow"> Follow real Bolna calls</label></div>
+    <div class="dark" id="lf-dark">Lights off.<br>Nothing recorded for you yet.</div>
+    <div id="lf-body" hidden>
+      <div class="links"><span id="lf-id"></span><a id="lf-link" target="_blank" rel="noopener" hidden>Open in Langfuse</a></div>
+      <div class="scores" id="lf-scores"></div>
+      <ul class="tree root" id="lf-tree"></ul>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const short = v => { let t = typeof v === "string" ? v : JSON.stringify(v); return t.length > 240 ? t.slice(0, 240) + "..." : t; };
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(body)});
+  return r.json();
+}
+
+let callId = null, micOn = false, speaking = false, lastCall = null, lightsOn = false, rec = null;
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+async function loadState() {
+  const s = await api("/api/state");
+  $("#p-name").textContent = s.prompt.name;
+  $("#p-model").textContent = s.model;
+  $("#p-lf").textContent = s.langfuse ? "connected" : "off (local view)";
+  $("#p-today").textContent = s.today;
+  $("#promote").textContent = s.prompt.name === "Fixed" ? "Back to Original prompt" : "Promote Fixed prompt";
+  $("#promote").dataset.to = s.prompt.name === "Fixed" ? "original" : "fixed";
+}
+
+function bubble(who, text) {
+  const d = document.createElement("div");
+  d.className = "bub " + who;
+  d.innerHTML = `<small>${who === "caller" ? "CALLER" : "AGENT"}</small>${esc(text)}`;
+  $("#chat").appendChild(d);
+  $("#chat").scrollTop = 1e9;
+}
+
+function setActive(on) {
+  $("#start").disabled = on;
+  ["#end", "#mic", "#typed", "#send"].forEach(s => $(s).disabled = !on);
+  if (!on) { micOn = false; $("#mic").textContent = "Mic off"; $("#mic").classList.remove("on"); stopRec(); }
+}
+
+async function startCall() {
+  const r = await api("/api/call/start", {});
+  callId = r.call_id;
+  $("#chat").innerHTML = "";
+  setActive(true);
+  $("#hint").textContent = SR ? "Press the mic and speak." : "This browser has no speech input. Type instead.";
+  lastCall = null; render();
+}
+
+async function sendTurn(text) {
+  text = (text || "").trim();
+  if (!text || !callId) return;
+  bubble("caller", text);
+  $("#hint").textContent = "Agent is thinking...";
+  const r = await api("/api/turn", {call_id: callId, text});
+  bubble("agent", r.reply);
+  lastCall = r.call; render();
+  $("#hint").textContent = "";
+  speak(r.reply);
+}
+
+function speak(text) {
+  if (!$("#voice").checked || !("speechSynthesis" in window)) return afterSpeech();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = $("#lang").value;
+  speaking = true; stopRec();
+  u.onend = u.onerror = () => { speaking = false; afterSpeech(); };
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+function afterSpeech() { if (micOn && callId) startRec(); }
+
+function startRec() {
+  if (!SR || speaking) return;
+  stopRec();
+  rec = new SR(); rec.lang = $("#lang").value; rec.interimResults = false; rec.maxAlternatives = 1;
+  rec.onresult = e => { micOn && sendTurn(e.results[0][0].transcript); };
+  rec.onerror = e => { $("#hint").textContent = "Mic error: " + e.error; };
+  rec.onend = () => { if (micOn && callId && !speaking) setTimeout(startRec, 300); };
+  try { rec.start(); $("#hint").textContent = "Listening..."; } catch (e) {}
+}
+function stopRec() { if (rec) { rec.onend = null; try { rec.stop(); } catch (e) {} rec = null; } }
+
+async function endCall() {
+  micOn = false; stopRec(); speechSynthesis.cancel && speechSynthesis.cancel();
+  const r = await api("/api/call/end", {call_id: callId});
+  lastCall = r; callId = null; setActive(false); render();
+  $("#hint").textContent = "Call ended.";
+}
+
+function render() {
+  const c = lastCall;
+  if (!c) { $("#d-status").textContent = "no call"; $("#d-errors").textContent = "errors: 0"; $("#d-dur").textContent = "0 s";
+    $("#d-tx").textContent = "The transcript appears here."; $("#d-cal").textContent = "Priya Nair, Thursday, 17 December, 4 PM"; }
+  else {
+    $("#d-status").textContent = c.status;
+    $("#d-status").className = "chip" + (c.status === "completed" ? "" : " line");
+    $("#d-errors").textContent = "errors: " + c.errors;
+    $("#d-dur").textContent = c.duration + " s";
+    $("#d-tx").textContent = c.transcript.map(t => (t.who === "agent" ? "assistant: " : "user: ") + t.text).join("\n") || "...";
+    const b = c.bookings[c.bookings.length - 1];
+    $("#d-cal").innerHTML = b ? `Priya Nair<br><b>${esc(b.booked_pretty)}, 4 PM</b>` : "Priya Nair, Thursday, 17 December, 4 PM";
+  }
+  renderTrace();
+}
+
+function node(n) {
+  const cls = n.level === "WARNING" ? "warn" : n.level === "ERROR" ? "err" : "";
+  let h = `<li class="${cls}"><div class="row"><span class="kind">${esc(n.type)}</span><b>${esc(n.name)}</b>${n.model ? `<span class="legend">${esc(n.model)}</span>` : ""}<span class="ms">${n.ms == null ? "" : n.ms + " ms"}</span></div>`;
+  if (n.status) h += `<div class="msg">${esc(n.level)}: ${esc(n.status)}</div>`;
+  if (n.type === "tool" || n.type === "span") {
+    if (n.input != null) h += `<pre>in   ${esc(short(n.input))}</pre>`;
+    if (n.output != null) h += `<pre>out  ${esc(short(n.output))}</pre>`;
+  } else if (n.type === "generation" && n.output != null) h += `<pre>out  ${esc(short(n.output))}</pre>`;
+  if (n.children.length) h += `<ul class="tree">${n.children.map(node).join("")}</ul>`;
+  return h + "</li>";
+}
+
+function renderTrace() {
+  $("#lf-dark").hidden = lightsOn; $("#lf-body").hidden = !lightsOn;
+  $("#lights").textContent = lightsOn ? "Turn the lights off" : "Open the trace";
+  const c = lastCall;
+  if (!lightsOn || !c) return;
+  $("#lf-id").textContent = "trace " + c.trace_id.slice(0, 12) + " | session " + c.id + " | prompt " + c.prompt.name;
+  const a = $("#lf-link"); a.hidden = !c.trace_url; if (c.trace_url) a.href = c.trace_url;
+  $("#lf-scores").innerHTML = c.scores.map(s => `<span class="chip ${s.value ? "" : "bad"}">${esc(s.name)}: ${s.value}</span>`).join("") || '<span class="legend">No scores yet.</span>';
+  $("#lf-tree").innerHTML = c.trace.map(node).join("") || '<li class="legend">No spans yet.</li>';
+}
+
+$("#start").onclick = startCall;
+$("#end").onclick = endCall;
+$("#send").onclick = () => { sendTurn($("#typed").value); $("#typed").value = ""; };
+$("#typed").onkeydown = e => { if (e.key === "Enter") $("#send").click(); };
+$("#mic").onclick = () => {
+  if (!SR) { $("#hint").textContent = "No speech input in this browser. Type instead."; return; }
+  micOn = !micOn; $("#mic").textContent = micOn ? "Mic on" : "Mic off"; $("#mic").classList.toggle("on", micOn);
+  micOn ? startRec() : stopRec();
+};
+$("#lights").onclick = () => { lightsOn = !lightsOn; renderTrace(); };
+$("#promote").onclick = async () => { await api("/api/prompt/promote", {to: $("#promote").dataset.to}); loadState(); };
+
+setInterval(async () => {  // follow real Bolna calls
+  if (!$("#follow").checked) return;
+  const list = await api("/api/calls");
+  const b = list.find(c => c.mode === "bolna");
+  if (!b) return;
+  const d = await api("/api/call/" + encodeURIComponent(b.id));
+  if (!d.error) { lastCall = d; render(); }
+}, 2000);
+
+loadState();
+render();
+</script>
+</body>
+</html>

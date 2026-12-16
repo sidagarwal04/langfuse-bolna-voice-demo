@@ -1,0 +1,14 @@
+<section id="architecture" class="s" data-transition="push" style="gap:36px">
+<div class="hdr"><p class="case">CASE #VM-BLR</p><p>THE DEMO RIG</p><div class="rule"></div><p>4 PARTS</p></div>
+<div class="ftr"><p>SID AGARWAL · @SIDAGARWAL04</p><p class="ex"></p></div>
+<p class="eyebrow in" style="--i:0">THE RESCHEDULER TOOL IS OUR CODE, SO WE CAN TRACE IT</p>
+<h2 class="in" style="--i:1">BOLNA TALKS. OUR SERVER RECORDS.</h2>
+<div class="grid4 grow" style="gap:24px">
+<div class="ev slidein" style="--i:2;justify-content:center"><p class="tag">01</p><h3 style="font-size:46px">Caller</h3><p class="body" style="font-size:28px">A phone call, or the mic in the browser.</p></div>
+<div class="ev slidein" style="--i:3;justify-content:center"><p class="tag">02</p><h3 style="font-size:46px">Bolna agent</h3><p class="body" style="font-size:28px">Speech to text, LLM, text to speech.</p></div>
+<div class="ev hot slidein" style="--i:4;justify-content:center"><p class="tag rd">03 · TRACED</p><h3 style="font-size:46px">Tool server</h3><p class="body" style="font-size:28px">The rescheduler API, traced with the Langfuse SDK.</p></div>
+<div class="ev gold slidein" style="--i:5;justify-content:center"><p class="tag">04 · THE DETECTIVE</p><h3 style="font-size:46px">Langfuse</h3><p class="body" style="font-size:28px">Trace per call, prompt versions, scores.</p></div>
+</div>
+<p class="big in" style="--i:6;font-size:40px;width:1600px;line-height:1.2">After the call, Bolna’s webhook sends the transcript and cost. <span class="y">We attach them to the same trace.</span></p>
+<aside>Be precise here. Bolna has no built in Langfuse switch today. We connect through the two places Bolna calls our code: the custom function, which is our tool server, and the post call webhook. The tool server is instrumented with the Langfuse Python SDK. The webhook handler adds transcript, cost and latency to the trace using the call ID.</aside>
+</section>

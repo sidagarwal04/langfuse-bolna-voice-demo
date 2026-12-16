@@ -1,0 +1,15 @@
+<section id="pipeline" class="s" data-transition="push" style="gap:36px">
+<div class="hdr"><p class="case">CASE #VM-BLR</p><p>ANATOMY OF A TURN</p><div class="rule"></div><p>5 STAGES</p></div>
+<div class="ftr"><p>SID AGARWAL · @SIDAGARWAL04</p><p class="ex"></p></div>
+<p class="eyebrow in" style="--i:0">MOST SILENT FAILURES ARE BORN AT STAGE 3 OR 4</p>
+<h2 class="in" style="--i:1">EVERY TURN PASSES THROUGH FIVE STAGES.</h2>
+<div class="grid5 grow">
+<div class="ev slidein" style="--i:2;padding:26px;gap:12px"><p class="tag">01</p><h3>Caller</h3><p class="body" style="font-size:24px">Speaks, interrupts, switches language.</p></div>
+<div class="ev slidein" style="--i:3;padding:26px;gap:12px"><p class="tag">02</p><h3>Speech to text</h3><p class="body" style="font-size:24px">Audio becomes words. Dates and names get misheard.</p></div>
+<div class="ev gold slidein" style="--i:4;padding:26px;gap:12px"><p class="tag">03 · TRACED</p><h3>LLM</h3><p class="body" style="font-size:24px">Decides what to say and which tool to call.</p></div>
+<div class="ev hot slidein" style="--i:5;padding:26px;gap:12px"><p class="tag rd">04 · TRACED</p><h3>Tool call</h3><p class="body" style="font-size:24px">Your API runs with the arguments the LLM chose.</p></div>
+<div class="ev slidein" style="--i:6;padding:26px;gap:12px"><p class="tag">05</p><h3>Text to speech</h3><p class="body" style="font-size:24px">Words become a confident voice.</p></div>
+</div>
+<p class="big in" style="--i:7;font-size:44px">Bolna runs all five. <span class="y">Langfuse traces stages 3 and 4.</span></p>
+<aside>Draw the line for the room. Bolna handles telephony, speech to text, the LLM turn and text to speech. Your own code lives at stage 4, the tool call. That is exactly where we attach Langfuse, so every argument and every result is recorded.</aside>
+</section>

@@ -1,0 +1,18 @@
+<section id="fix" class="s" data-transition="push" style="gap:36px">
+<div class="hdr"><p class="case">CASE #VM-BLR</p><p>THE FIX</p><div class="rule"></div><p>NO REDEPLOY</p></div>
+<div class="ftr"><p>SID AGARWAL · @SIDAGARWAL04</p><p class="ex"></p></div>
+<p class="eyebrow in" style="--i:0">CAUSE: THE PROMPT SAYS GUESS. FIX: THREE LINES.</p>
+<h2 class="in" style="--i:1">SWAP THE PROMPT. NO REDEPLOY.</h2>
+<div class="row grow" style="gap:32px">
+<div style="flex:1;display:flex;flex-direction:column;gap:14px">
+<p class="eyebrow rd in" style="--i:2">ORIGINAL</p>
+<div class="code hot in grow" style="--i:3;justify-content:center"><p>Book the date the caller says.</p><p>If unsure, pick the closest day.</p><p>Never ask twice.</p></div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:14px">
+<p class="eyebrow in" style="--i:4">FIXED</p>
+<div class="code gold in grow" style="--i:5;justify-content:center"><p>Resolve dates from today, send YYYY-MM-DD.</p><p>If a day word is ambiguous, ask.</p><p>Read the date back before booking.</p></div>
+</div>
+</div>
+<p class="big in" style="--i:6;font-size:40px;width:1600px;line-height:1.2">In Langfuse the <span class="y">production</span> label moves from Original to Fixed. The next call uses it.</p>
+<aside>Cause: the Original prompt tells the model to guess and never ask, so an ambiguous day word falls through to a default. Fix: three lines. Resolve from today, ask when ambiguous, read back. Promote by moving the production label in Langfuse. The call script fetches the production prompt from Langfuse at call time and hands it to Bolna, so there is no redeploy.</aside>
+</section>
