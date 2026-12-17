@@ -41,6 +41,19 @@ def active(tracer):
     return _compile(text), name, LOCAL_VERSIONS[name], None
 
 
+def prompt_exists(lf, version):
+    """True if this prompt version is already in Langfuse. A missing prompt is
+    a 404 that some SDK versions raise even when a fallback is passed."""
+    try:
+        lf.get_prompt(PROMPT_NAME, version=version, cache_ttl_seconds=0)
+        return True
+    except Exception as exc:
+        name = type(exc).__name__
+        if "NotFound" in name or "404" in str(exc) or "not found" in str(exc).lower():
+            return False
+        raise
+
+
 def promote(tracer, to: str):
     to = "Fixed" if to.lower() == "fixed" else "Original"
     if tracer.enabled:

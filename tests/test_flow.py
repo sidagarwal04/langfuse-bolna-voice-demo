@@ -91,5 +91,30 @@ class Flow(unittest.TestCase):
         self.assertFalse(s["langfuse"])
 
 
+class PromptExists(unittest.TestCase):
+    def test_missing_prompt_is_false_not_a_crash(self):
+        class NotFoundError(Exception):
+            pass
+
+        class Lf:
+            def get_prompt(self, *a, **k):
+                raise NotFoundError("Prompt not found: 'voice-rescheduler' with version 1")
+
+        self.assertFalse(promptstore.prompt_exists(Lf(), 1))
+
+    def test_found_prompt_is_true_and_other_errors_surface(self):
+        class Ok:
+            def get_prompt(self, *a, **k):
+                return object()
+
+        class Down:
+            def get_prompt(self, *a, **k):
+                raise ConnectionError("network down")
+
+        self.assertTrue(promptstore.prompt_exists(Ok(), 1))
+        with self.assertRaises(ConnectionError):
+            promptstore.prompt_exists(Down(), 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
