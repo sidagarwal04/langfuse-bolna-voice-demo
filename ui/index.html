@@ -99,7 +99,7 @@ a{color:var(--yellow)}
     <div class="kv"><span class="chip line" id="d-status">no call</span><span class="chip line" id="d-errors">errors: 0</span><span class="chip line" id="d-dur">0 s</span></div>
     <div class="tx" id="d-tx">The transcript appears here.</div>
     <h2 style="margin-top:6px">CLINIC CALENDAR</h2>
-    <div class="cal" id="d-cal">Priya Nair, Thursday, 17 December, 4 PM</div>
+    <div class="cal" id="d-cal">Sid Agarwal, Thursday, 17 December, 4 PM</div>
   </section>
 
   <section class="card" id="lf">
@@ -285,7 +285,7 @@ async function endCall() {
 function render() {
   const c = lastCall;
   if (!c) { $("#d-status").textContent = "no call"; $("#d-errors").textContent = "errors: 0"; $("#d-dur").textContent = "0 s";
-    $("#d-tx").textContent = "The transcript appears here."; $("#d-cal").textContent = "Priya Nair, Thursday, 17 December, 4 PM"; }
+    $("#d-tx").textContent = "The transcript appears here."; $("#d-cal").textContent = "Sid Agarwal, Thursday, 17 December, 4 PM"; }
   else {
     $("#d-status").textContent = c.status;
     $("#d-status").className = "chip" + (c.status === "completed" ? "" : " line");
@@ -293,7 +293,7 @@ function render() {
     $("#d-dur").textContent = c.duration + " s";
     $("#d-tx").textContent = c.transcript.map(t => (t.who === "agent" ? "assistant: " : "user: ") + t.text).join("\n") || "...";
     const b = c.bookings[c.bookings.length - 1];
-    $("#d-cal").innerHTML = b ? `Priya Nair<br><b>${esc(b.booked_pretty)}, 4 PM</b>` : "Priya Nair, Thursday, 17 December, 4 PM";
+    $("#d-cal").innerHTML = b ? `Sid Agarwal<br><b>${esc(b.booked_pretty)}, 4 PM</b>` : "Sid Agarwal, Thursday, 17 December, 4 PM";
   }
   renderTrace();
 }
