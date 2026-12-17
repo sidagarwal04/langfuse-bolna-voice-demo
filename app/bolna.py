@@ -1,0 +1,130 @@
+"""Everything the demo asks of the Bolna API: create the agent (with the reschedule
+tool attached), place a call, check the key."""
+import os
+import re
+
+import requests
+
+API = "https://api.bolna.ai"
+PROMPT = ("{rules}\n\n"
+          "(Internal, never say this aloud. Call ID: {call_sid}. Prompt version: {prompt_version}.)")
+
+
+def _headers():
+    return {"Authorization": f"Bearer {os.getenv('BOLNA_API_KEY', '')}"}
+
+
+def function_def(public_url, token):
+    """The reschedule tool in the shape of the dashboard's Tools tab (Write manually)."""
+    return {
+        "name": "reschedule_appointment",
+        "description": ("Called when the caller wants to move, change or reschedule their appointment "
+                        "to another day. Use for phrases like move my appointment, change the day, "
+                        "or reschedule for tomorrow."),
+        "pre_call_message": "One moment, let me check that.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "date_text": {"type": "string", "description": "The new date for the appointment."},
+                "call_sid": {"type": "string", "description": "Call ID"},
+                "prompt_version": {"type": "string", "description": "Prompt version"},
+            },
+            "required": ["date_text", "call_sid", "prompt_version"],
+        },
+        "key": "custom_task",
+        "value": {
+            "method": "POST",
+            "param": {"date_text": "%(date_text)s", "call_sid": "%(call_sid)s",
+                      "prompt_version": "%(prompt_version)s"},
+            "url": f"{public_url}/tool/reschedule",
+            "api_token": f"Bearer {token}",
+            "headers": {},
+        },
+    }
+
+
+def api_tools(public_url, token):
+    """The same tool in the API's api_tools shape (tools + tools_params), as shown in
+    Bolna's graph agent docs for custom HTTP tools."""
+    f = function_def(public_url, token)
+    tool = {k: f[k] for k in ("name", "description", "pre_call_message", "parameters", "key")}
+    params = {"url": f["value"]["url"], "method": "POST", "param": f["value"]["param"],
+              "headers": {"Authorization": f"Bearer {token}"}}
+    return {"tools": [tool], "tools_params": {f["name"]: params}}
+
+
+def agent_body(public_url, token, language="en", with_tools=True):
+    tools_config = {
+        "llm_agent": {"agent_type": "simple_llm_agent", "agent_flow_type": "streaming",
+                      "llm_config": {"provider": "openai", "model": "gpt-4.1-mini",
+                                     "max_tokens": 150, "temperature": 0.2}},
+        "synthesizer": {"provider": "elevenlabs",
+                        "provider_config": {"voice": "Angelica", "voice_id": "IkSv4tkouLJ6kYsQA7XD",
+                                            "model": "eleven_v4_turbo"},
+                        "stream": True, "buffer_size": 250, "audio_format": "wav"},
+        "transcriber": {"provider": "deepgram", "model": "nova-3", "language": language,
+                        "stream": True, "encoding": "linear16", "sampling_rate": 16000,
+                        "endpointing": 250},
+        "input": {"provider": "plivo", "format": "wav"},
+        "output": {"provider": "plivo", "format": "wav"},
+    }
+    if with_tools:
+        tools_config["api_tools"] = api_tools(public_url, token)
+    return {
+        "agent_config": {
+            "agent_name": "Maya, Sunrise Clinic rescheduler",
+            "agent_welcome_message": "Hello! This is Maya from Sunrise Clinic. How can I help you today?",
+            "webhook_url": f"{public_url}/bolna/webhook",
+            "tasks": [{
+                "task_type": "conversation",
+                "toolchain": {"execution": "sequential", "pipelines": [["transcriber", "llm", "synthesizer"]]},
+                "tools_config": tools_config,
+                "task_config": {"call_terminate": 180, "hangup_after_silence": 10},
+            }],
+        },
+        "agent_prompts": {"task_1": {"system_prompt": PROMPT}},
+    }
+
+
+def create_agent(public_url, token, language="en"):
+    """Creates the agent with the tool attached. If Bolna rejects the tool, creates it
+    without and says so, so the page can show the JSON to paste by hand."""
+    for with_tools in (True, False):
+        r = requests.post(f"{API}/v2/agent", json=agent_body(public_url, token, language, with_tools),
+                          headers=_headers(), timeout=30)
+        if r.status_code < 300:
+            data = r.json()
+            return {"ok": True, "agent_id": data.get("agent_id"), "tool_sent": with_tools,
+                    "state": data.get("state")}
+        if not with_tools or r.status_code in (401, 403):
+            break
+    return {"ok": False, "status": r.status_code, "detail": r.text[:600]}
+
+
+def delete_agent(agent_id):
+    try:
+        return requests.delete(f"{API}/v2/agent/{agent_id}", headers=_headers(), timeout=15).status_code
+    except requests.RequestException:
+        return None
+
+
+def place_call(phone, rules, version, agent_id, from_number=None):
+    if not re.fullmatch(r"\+\d{8,15}", phone or ""):
+        return {"ok": False, "detail": "Use the full number with country code, like +919876543210."}
+    body = {"agent_id": agent_id, "recipient_phone_number": phone,
+            "user_data": {"rules": rules, "prompt_version": str(version)}}
+    if from_number:
+        body["from_phone_number"] = from_number
+    r = requests.post(f"{API}/call", json=body, headers=_headers(), timeout=30)
+    return {"ok": r.status_code < 300, "status": r.status_code, "detail": r.text[:600]}
+
+
+def check_key():
+    """'ok', 'rejected' or 'unverified' (saved, but Bolna did not give a clear answer)."""
+    try:
+        r = requests.get(f"{API}/user/me", headers=_headers(), timeout=10)
+    except requests.RequestException:
+        return "unverified"
+    if r.status_code == 200:
+        return "ok"
+    return "rejected" if r.status_code in (401, 403) else "unverified"

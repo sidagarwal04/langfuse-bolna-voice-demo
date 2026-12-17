@@ -6,24 +6,30 @@ A 10 minute live demo for the Voice AI Mixer (Bengaluru, 19 Dec 2026). A Bolna v
 
 The agent has one tool, `reschedule_appointment(date_text)`. The Original prompt says "Book the date the caller says", so the model passes the caller's own words ("next Tuesday", "kal"). The tool only understands ISO dates, "today" and "tomorrow". Anything else silently falls back to tomorrow, and the tool still returns `confirmed`. The caller hears "booked for next Tuesday". The calendar says Sunday.
 
-## Run it in two minutes, with no keys
+## Setup: one command, then follow the page
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-python server.py            # http://localhost:8080
+brew install cloudflared      # only for real phone calls, once
+python server.py
 ```
 
-With no keys the demo uses a small simulated model and a local trace view, so you can rehearse anywhere. The header shows `Model simulated` and `Langfuse off (local view)` so nobody is misled. Pin the date for rehearsals with `DEMO_TODAY=2026-12-19`.
+`python server.py` opens **http://localhost:8080/setup** and starts a free Cloudflare tunnel for you. The page has five steps, top to bottom:
 
-## Turn on the real parts
+1. **Your keys.** Paste the Langfuse, Bolna and (optional) OpenAI keys. They are saved to a local `.env`, checked, and take effect with no restart.
+2. **Public address.** Shows the tunnel address and turns green when Bolna can reach it. Nothing to run.
+3. **Langfuse prompts.** One button creates `voice-rescheduler` with Original and Fixed and points `production` at Original. Press it again to reset the demo.
+4. **Bolna agent.** One button creates the agent with the reschedule tool and the webhook, both pointed at your tunnel.
+5. **Test call.** Type your number, press Call me.
 
-1. Copy `.env.example` to `.env`.
-2. **Langfuse.** Create a free project, paste the keys and host, then run `python setup_langfuse.py`. It creates the prompt `voice-rescheduler` with two versions and points the `production` label at Original. Re-running it resets the demo.
-3. **Model.** Add `OPENAI_API_KEY` to use a real model for the browser caller.
-4. **Bolna agent.** Run `python bolna/create_agent.py`, copy the printed `agent_id` into `.env`, then in the Bolna dashboard open the agent, Tools tab, Add a custom tool, Write manually, and paste the JSON the script prints. Bolna's API reference documents only `transfer_call` under tools, which is why this one step is manual.
-5. **Public URL.** Bolna must reach your laptop: `ngrok http 8080`, then put the https address in `PUBLIC_URL` and run `bolna/create_agent.py --function` again to refresh the pasted JSON. The webhook URL is set on the agent. Allow Bolna's IPs if you sit behind a firewall: 13.203.39.153, 13.126.9.249, 13.202.133.53.
-6. **Real call.** `python place_call.py +91XXXXXXXXXX`. It fetches the `production` prompt from Langfuse and hands it to Bolna as the `{rules}` variable. Tick "Follow real Bolna calls" in the UI to watch it appear.
+No keys at all? Open **http://localhost:8080** directly. The demo runs with a simulated model and a local trace view, so you can rehearse anywhere. The header shows `Model simulated` and `Langfuse off (local view)` so nobody is misled. Pin the date for rehearsals with `DEMO_TODAY=2026-12-19`.
+
+Good to know:
+- The free tunnel address changes every time the server restarts. The page tells you when the agent points at an old address, and "Create agent again" fixes it. On the day, start the server once before you rehearse and leave it running.
+- The tool is sent to Bolna through the API. If Bolna does not accept it, the page says so and shows the JSON to paste in the agent's Tools tab, Add a custom tool, Write manually.
+- Behind a firewall, allow Bolna's IPs: 13.203.39.153, 13.126.9.249, 13.202.133.53.
+- Prefer a terminal? `python setup_langfuse.py`, `python bolna/create_agent.py` and `python place_call.py +91...` still work with a hand-edited `.env`.
 
 ## How Langfuse hooks into Bolna
 
@@ -50,7 +56,7 @@ If the phone call fails on stage, switch to the browser caller. It needs no phon
 
 Tested here: the full flow with the simulated model (`python -m unittest tests.test_flow -v`, 5 tests covering the bug, the fix, the ambiguous "kal", and a fake Bolna tool call plus webhook landing on one call). The Langfuse SDK was pointed at a local fake server (`python tests/wire_check.py`) and sent the spans, the trace name, both scores and the trace ID. The UI was driven in headless Chromium.
 
-**Not tested, because it needs your accounts:** a real OpenAI model (the Original prompt must actually make it pass the raw words; if it resolves the date anyway, tighten the first Original rule), the real Langfuse cloud (label moves, trace link), a real Bolna call (custom function attach, variable substitution, the exact webhook fields, Hindi and Kannada quality), browser speech recognition (Chrome works best), and ngrok. The webhook matcher searches the whole payload for the call ID because I could not confirm which field carries it. Do one full rehearsal before the event.
+**Not tested, because it needs your accounts:** a real OpenAI model (the Original prompt must actually make it pass the raw words; if it resolves the date anyway, tighten the first Original rule), the real Langfuse cloud (label moves, trace link), a real Bolna call (custom function attach, variable substitution, the exact webhook fields, Hindi and Kannada quality), browser speech recognition (Chrome works best), the Cloudflare tunnel, and the setup page against live accounts (it was exercised with fakes: the Bolna create call, the `api_tools` shape for attaching the tool, and the `/user/me` key check are taken from Bolna's docs, not confirmed against a real account). The webhook matcher searches the whole payload for the call ID because I could not confirm which field carries it. Do one full rehearsal before the event.
 
 ## The talk deck
 
@@ -60,4 +66,4 @@ Slide sources are in `deck/src`. Edit them, then run `python deck/build_deck.py`
 
 ## Files
 
-`server.py` Flask app and Bolna endpoints. `app/` tracing, prompts, tool, model, date logic. `ui/index.html` the demo screen. `setup_langfuse.py`, `promote.py`, `place_call.py`, `bolna/create_agent.py`. `tests/` the checks above.
+`server.py` Flask app and Bolna endpoints. `app/` tracing, prompts, tool, model, date logic. `ui/index.html` the demo screen, `ui/setup.html` the setup page. `setup_langfuse.py`, `promote.py`, `place_call.py`, `bolna/create_agent.py`. `tests/` the checks above.

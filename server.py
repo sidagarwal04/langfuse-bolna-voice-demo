@@ -10,9 +10,10 @@ import threading
 import time
 import uuid
 
+import requests
 from flask import Flask, jsonify, request, send_from_directory
 
-from app import agent, promptstore, tools
+from app import agent, bolna, envfile, promptstore, setup_ops, tools, tunnel
 from app.config import today
 from app.llm import pick_model
 from app.tracing import Tracer
@@ -53,6 +54,11 @@ def deep_strings(obj):
 @app.get("/")
 def index():
     return send_from_directory("ui", "index.html")
+
+
+@app.get("/setup")
+def setup_page():
+    return send_from_directory("ui", "setup.html")
 
 
 @app.get("/api/state")
@@ -184,5 +190,144 @@ def healthz():
     return jsonify({"ok": True, "langfuse": tracer.enabled, "model": model.name})
 
 
+# ---------- setup page ----------
+
+REGIONS = {"eu": "https://cloud.langfuse.com", "us": "https://us.cloud.langfuse.com"}
+
+
+def reload_runtime():
+    """Picks up keys saved on the setup page without a restart."""
+    global tracer, model
+    if not tracer.enabled:
+        tracer = Tracer()
+    model = pick_model()
+
+
+def have(name):
+    return bool(os.getenv(name))
+
+
+def tool_token():
+    if not os.getenv("TOOL_TOKEN") or os.getenv("TOOL_TOKEN") == "change-me":
+        envfile.upsert({"TOOL_TOKEN": uuid.uuid4().hex[:24]})
+    return os.getenv("TOOL_TOKEN")
+
+
+@app.get("/api/setup/status")
+def setup_status():
+    return jsonify({
+        "keys": {"langfuse": have("LANGFUSE_PUBLIC_KEY") and have("LANGFUSE_SECRET_KEY"),
+                 "openai": have("OPENAI_API_KEY"), "bolna": have("BOLNA_API_KEY")},
+        "host": os.getenv("LANGFUSE_HOST") or REGIONS["eu"],
+        "langfuse_live": tracer.enabled,
+        "tunnel": tunnel.status() | {"public_url": tunnel.public_url()},
+        "agent": {"id": os.getenv("BOLNA_AGENT_ID") or None,
+                  "built_for": os.getenv("BOLNA_AGENT_URL") or None},
+        "language": os.getenv("BOLNA_LANGUAGE", "en"),
+    })
+
+
+@app.post("/api/setup/keys")
+def setup_keys():
+    d = request.get_json(force=True)
+    updates = {}
+    region = d.get("region", "eu")
+    host = (d.get("custom_host") or "").strip().rstrip("/") if region == "custom" else REGIONS.get(region)
+    if d.get("langfuse_public") and d.get("langfuse_secret"):
+        updates.update({"LANGFUSE_PUBLIC_KEY": d["langfuse_public"], "LANGFUSE_SECRET_KEY": d["langfuse_secret"],
+                        "LANGFUSE_HOST": host, "LANGFUSE_BASE_URL": host})
+    if d.get("openai"):
+        updates["OPENAI_API_KEY"] = d["openai"]
+    if d.get("bolna"):
+        updates["BOLNA_API_KEY"] = d["bolna"]
+    try:
+        envfile.upsert(updates)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    tool_token()
+    reload_runtime()
+    checks = {}
+    if have("LANGFUSE_PUBLIC_KEY"):
+        try:
+            checks["langfuse"] = "ok" if tracer.enabled and tracer.lf.auth_check() else "rejected"
+        except Exception:
+            checks["langfuse"] = "rejected"
+    if have("BOLNA_API_KEY"):
+        checks["bolna"] = bolna.check_key()
+    checks["openai"] = "saved" if have("OPENAI_API_KEY") else "not set (the simulated model is used)"
+    return jsonify({"checks": checks})
+
+
+@app.get("/api/setup/tunnel-check")
+def tunnel_check():
+    url = tunnel.public_url()
+    if not url:
+        return jsonify({"reachable": False})
+    try:
+        ok = requests.get(f"{url}/healthz", timeout=4).status_code == 200
+    except requests.RequestException:
+        ok = False
+    return jsonify({"reachable": ok, "url": url})
+
+
+@app.post("/api/setup/prompts")
+def setup_prompts():
+    if not tracer.enabled:
+        return jsonify({"error": "Save your Langfuse keys first (step 1)."}), 400
+    try:
+        if not tracer.lf.auth_check():
+            return jsonify({"error": "Langfuse rejected the keys. Check them in step 1."}), 400
+        return jsonify({"messages": setup_ops.ensure_prompts(tracer.lf),
+                        "prompt": promptstore.describe(tracer)})
+    except Exception as exc:
+        return jsonify({"error": f"{type(exc).__name__}: {exc}"}), 500
+
+
+@app.post("/api/setup/agent")
+def setup_agent():
+    d = request.get_json(force=True) if request.data else {}
+    if not have("BOLNA_API_KEY"):
+        return jsonify({"error": "Save your Bolna key first (step 1)."}), 400
+    url = tunnel.public_url()
+    if not url:
+        return jsonify({"error": "No public address yet. Wait for step 2 to finish."}), 400
+    lang = d.get("language") or os.getenv("BOLNA_LANGUAGE", "en")
+    old = os.getenv("BOLNA_AGENT_ID")
+    res = bolna.create_agent(url, tool_token(), lang)
+    if not res["ok"]:
+        return jsonify({"error": f"Bolna said {res['status']}: {res['detail']}"}), 502
+    envfile.upsert({"BOLNA_AGENT_ID": res["agent_id"], "BOLNA_AGENT_URL": url, "BOLNA_LANGUAGE": lang})
+    if old and old != res["agent_id"]:
+        bolna.delete_agent(old)
+    return jsonify({"agent_id": res["agent_id"], "tool_sent": res["tool_sent"],
+                    "function": bolna.function_def(url, tool_token())})
+
+
+@app.get("/api/setup/function")
+def setup_function():
+    url = tunnel.public_url() or "https://your-address.trycloudflare.com"
+    return jsonify(bolna.function_def(url, tool_token()))
+
+
+@app.post("/api/setup/call")
+def setup_call():
+    d = request.get_json(force=True)
+    if not (have("BOLNA_API_KEY") and have("BOLNA_AGENT_ID")):
+        return jsonify({"error": "Create the Bolna agent first (step 4)."}), 400
+    text, name, version, _ = promptstore.active(tracer)
+    res = bolna.place_call((d.get("phone") or "").strip(), text, version,
+                           os.getenv("BOLNA_AGENT_ID"), os.getenv("BOLNA_FROM_NUMBER"))
+    res["prompt"] = {"name": name, "version": version}
+    return jsonify(res), (200 if res["ok"] else 502)
+
+
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.getenv("PORT", "8080")), threaded=True)
+    port = int(os.getenv("PORT", "8080"))
+    tunnel.start(port)
+    page = "setup" if not (tracer.enabled and have("BOLNA_AGENT_ID")) else ""
+    url = f"http://localhost:{port}/{page}"
+    print(f"\nOpen {url}\n")
+    if os.getenv("DEMO_NO_BROWSER") != "1":
+        import webbrowser
+        threading.Timer(1.0, webbrowser.open, args=(url,)).start()
+    app.run(host="0.0.0.0", port=port, threaded=True)

@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set up the voice demo</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Inconsolata:wght@400;600&display=swap">
+<style>
+:root{--ink:#161600;--panel:#1F1F08;--line:#3A3A1E;--yellow:#FBFF56;--text:#F5F5EE;--soft:#CFCFBF;--mute:#A3A38E;--warn:#FF9F5A;--ok:#7BE08A}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+body{margin:0;background:var(--ink);color:var(--text);font:16px/1.5 Inter,system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;padding:18px 28px;border-bottom:1px solid var(--line)}
+header h1{font-size:20px;font-weight:800;margin:0 auto 0 0}
+header h1 span{background:var(--yellow);color:var(--ink);padding:1px 8px}
+a.pill{font-size:13px;font-weight:600;padding:5px 12px;border-radius:999px;border:1px solid var(--yellow);color:var(--yellow);text-decoration:none}
+main{max-width:860px;margin:0 auto;padding:24px 28px 80px;display:flex;flex-direction:column;gap:16px}
+.lead{color:var(--soft);margin:0 0 4px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:20px 22px;display:flex;flex-direction:column;gap:12px}
+.step.done{border-color:#3d5a2a}
+.step h2{margin:0;font-size:17px;display:flex;gap:12px;align-items:center}
+.num{width:28px;height:28px;border-radius:50%;background:var(--yellow);color:var(--ink);display:grid;place-items:center;font-weight:800;font-size:14px;flex:none}
+.done .num{background:var(--ok)}
+.status{margin-left:auto;font-size:13px;font-weight:600;color:var(--mute)}
+.status.ok{color:var(--ok)} .status.bad{color:var(--warn)}
+p{margin:0;color:var(--soft)}
+.mute{color:var(--mute);font-size:14px}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--mute)}
+input,select{font:inherit;background:var(--ink);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:9px 12px;width:100%}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:640px){.grid{grid-template-columns:1fr}}
+button{font:inherit;cursor:pointer;border:0;border-radius:4px;padding:10px 18px;font-weight:700;background:var(--yellow);color:var(--ink);align-self:flex-start}
+button.ghost{background:transparent;color:var(--yellow);border:1px solid var(--yellow)}
+button:disabled{opacity:.4;cursor:default}
+code,pre{font:14px/1.5 Inconsolata,monospace;background:var(--ink);border:1px solid var(--line);border-radius:4px}
+code{padding:2px 6px}
+pre{padding:12px;margin:0;overflow:auto;max-height:260px;color:var(--soft)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.msg{font-size:14px;color:var(--soft);white-space:pre-wrap}
+.msg.bad{color:var(--warn)}
+details summary{cursor:pointer;color:var(--yellow);font-weight:600;font-size:14px}
+</style>
+</head>
+<body>
+<header>
+  <h1><span>Setup</span> voice demo</h1>
+  <a class="pill" href="/">Open the demo</a>
+</header>
+<main>
+  <p class="lead">Five steps, top to bottom. Only the browser demo? It already works with no setup: open the demo. Steps 2 to 5 are for real phone calls.</p>
+
+  <section class="step" id="s1">
+    <h2><span class="num">1</span>Your keys <span class="status" id="st1"></span></h2>
+    <p class="mute">Saved to a local <code>.env</code> file on this laptop and never sent anywhere except Langfuse, OpenAI and Bolna. Leave a box empty to keep what is saved.</p>
+    <div class="grid">
+      <label>Langfuse region
+        <select id="region"><option value="eu">EU (cloud.langfuse.com)</option><option value="us">US (us.cloud.langfuse.com)</option><option value="custom">Self hosted</option></select></label>
+      <label id="customwrap" hidden>Langfuse address<input id="custom" placeholder="https://langfuse.example.com"></label>
+      <label>Langfuse public key<input id="lfpub" placeholder="pk-lf-..." autocomplete="off"></label>
+      <label>Langfuse secret key<input id="lfsec" type="password" placeholder="sk-lf-..." autocomplete="off"></label>
+      <label>Bolna API key<input id="bolna" type="password" placeholder="bn-..." autocomplete="off"></label>
+      <label>OpenAI API key (optional, for the browser caller)<input id="openai" type="password" placeholder="sk-..." autocomplete="off"></label>
+    </div>
+    <div class="row"><button id="save">Save and check</button><span class="msg" id="m1"></span></div>
+  </section>
+
+  <section class="step" id="s2">
+    <h2><span class="num">2</span>Public address for Bolna <span class="status" id="st2"></span></h2>
+    <p>Bolna calls your laptop mid-call. A free Cloudflare tunnel starts with this server and gives it an https address. Nothing to run.</p>
+    <p class="msg" id="m2">Checking...</p>
+    <div id="install" hidden><p>Install it once, then restart <code>python server.py</code>:</p><pre>brew install cloudflared</pre></div>
+  </section>
+
+  <section class="step" id="s3">
+    <h2><span class="num">3</span>Langfuse prompts <span class="status" id="st3"></span></h2>
+    <p>Creates the prompt <code>voice-rescheduler</code> with two versions, Original and Fixed, and points the <code>production</code> label at Original. Run it again any time to reset the demo.</p>
+    <div class="row"><button id="prompts">Create prompts</button><span class="msg" id="m3"></span></div>
+  </section>
+
+  <section class="step" id="s4">
+    <h2><span class="num">4</span>Bolna agent <span class="status" id="st4"></span></h2>
+    <p>Creates the clinic agent with the reschedule tool, pointed at your address from step 2. The address changes whenever the server restarts, so create the agent again after a restart.</p>
+    <div class="grid"><label>Caller language<select id="lang"><option value="en">English</option><option value="hi">Hindi</option></select></label></div>
+    <div class="row"><button id="agent">Create agent</button><span class="msg" id="m4"></span></div>
+    <details id="fn"><summary>If the tool is missing in the agent's Tools tab</summary>
+      <p class="mute" style="margin:8px 0">In Bolna open the agent, Tools tab, Add a custom tool, Write manually, and paste:</p>
+      <pre id="fnjson">...</pre><button class="ghost" id="copy" style="margin-top:8px">Copy</button></details>
+  </section>
+
+  <section class="step" id="s5">
+    <h2><span class="num">5</span>Place a test call <span class="status" id="st5"></span></h2>
+    <p>Bolna calls this number. It uses whichever prompt is <code>production</code> in Langfuse right now. Then open the demo and tick Follow real Bolna calls.</p>
+    <label>Your phone number with country code<input id="phone" placeholder="+919876543210"></label>
+    <div class="row"><button id="call">Call me</button><a class="pill" href="/">Open the demo</a><span class="msg" id="m5"></span></div>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const post = (u, b) => fetch(u, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(b || {})}).then(async r => ({ok: r.ok, ...(await r.json())}));
+function mark(n, ok, text, bad) {
+  $("#s" + n).classList.toggle("done", !!ok);
+  const el = $("#st" + n); el.textContent = text || (ok ? "Done" : ""); el.className = "status " + (ok ? "ok" : bad ? "bad" : "");
+}
+$("#region").onchange = () => { $("#customwrap").hidden = $("#region").value !== "custom"; };
+
+let tunnelOk = false;
+async function refresh() {
+  const s = await (await fetch("/api/setup/status")).json();
+  const k = s.keys;
+  const kOk = k.langfuse && k.bolna;
+  mark(1, kOk, kOk ? "Saved" : k.langfuse || k.bolna ? "Partly saved" : "");
+  $("#lfpub").placeholder = k.langfuse ? "saved (leave empty to keep)" : "pk-lf-...";
+  $("#lfsec").placeholder = k.langfuse ? "saved (leave empty to keep)" : "sk-lf-...";
+  $("#bolna").placeholder = k.bolna ? "saved (leave empty to keep)" : "bn-...";
+  $("#openai").placeholder = k.openai ? "saved (leave empty to keep)" : "sk-...";
+  const t = s.tunnel;
+  $("#install").hidden = t.state !== "missing";
+  if (t.state === "ready" && t.public_url) {
+    $("#m2").textContent = t.public_url;
+    if (!tunnelOk) {
+      mark(2, false, "Checking the tunnel...");
+      const c = await (await fetch("/api/setup/tunnel-check")).json();
+      tunnelOk = c.reachable;
+    }
+    mark(2, tunnelOk, tunnelOk ? "Reachable" : "Waiting for the tunnel to come up...", !tunnelOk);
+    if (!tunnelOk) setTimeout(refresh, 3000);
+  } else if (t.state === "starting") {
+    $("#m2").textContent = "Starting the tunnel..."; mark(2, false, "Starting"); setTimeout(refresh, 2000);
+  } else {
+    $("#m2").textContent = t.error || "Tunnel is off."; mark(2, false, "Needs attention", true);
+  }
+  const a = s.agent;
+  const stale = a.id && a.built_for && t.public_url && a.built_for !== t.public_url;
+  mark(4, a.id && !stale, a.id ? (stale ? "Address changed: create it again" : "Created") : "", stale);
+  $("#agent").textContent = a.id ? "Create agent again" : "Create agent";
+  if (a.id) $("#m4").textContent = "Agent " + a.id;
+  $("#lang").value = s.language || "en";
+}
+
+$("#save").onclick = async () => {
+  $("#m1").textContent = "Checking..."; $("#m1").className = "msg";
+  const r = await post("/api/setup/keys", {region: $("#region").value, custom_host: $("#custom").value,
+    langfuse_public: $("#lfpub").value, langfuse_secret: $("#lfsec").value, bolna: $("#bolna").value, openai: $("#openai").value});
+  if (!r.ok) { $("#m1").textContent = r.error; $("#m1").className = "msg bad"; return; }
+  const c = r.checks, parts = [];
+  if (c.langfuse) parts.push("Langfuse: " + c.langfuse);
+  if (c.bolna) parts.push("Bolna: " + c.bolna + (c.bolna === "unverified" ? " (saved, could not confirm)" : ""));
+  parts.push("OpenAI: " + c.openai);
+  $("#m1").textContent = parts.join("   "); $("#m1").className = "msg" + (parts.join().match(/rejected/) ? " bad" : "");
+  ["#lfpub", "#lfsec", "#bolna", "#openai"].forEach(i => $(i).value = "");
+  refresh();
+};
+$("#prompts").onclick = async () => {
+  $("#m3").textContent = "Working..."; $("#m3").className = "msg";
+  const r = await post("/api/setup/prompts");
+  if (!r.ok) { $("#m3").textContent = r.error; $("#m3").className = "msg bad"; mark(3, false, "Failed", true); return; }
+  $("#m3").textContent = r.messages.join("\n"); mark(3, true);
+};
+$("#agent").onclick = async () => {
+  $("#m4").textContent = "Creating..."; $("#m4").className = "msg";
+  const r = await post("/api/setup/agent", {language: $("#lang").value});
+  if (!r.ok) { $("#m4").textContent = r.error; $("#m4").className = "msg bad"; mark(4, false, "Failed", true); return; }
+  $("#m4").textContent = "Agent " + r.agent_id + (r.tool_sent
+    ? ". The tool was sent with it. Open the agent's Tools tab once to confirm it is listed."
+    : ". Bolna did not accept the tool through the API, so paste it by hand (see below).");
+  $("#fn").open = !r.tool_sent;
+  refresh();
+};
+$("#fn").addEventListener("toggle", async () => {
+  if ($("#fn").open) $("#fnjson").textContent = JSON.stringify(await (await fetch("/api/setup/function")).json(), null, 2);
+});
+$("#copy").onclick = () => navigator.clipboard.writeText($("#fnjson").textContent);
+$("#call").onclick = async () => {
+  $("#m5").textContent = "Calling..."; $("#m5").className = "msg";
+  const r = await post("/api/setup/call", {phone: $("#phone").value});
+  const ok = r.ok;
+  $("#m5").textContent = ok ? "Ringing. Prompt: " + r.prompt.name + " (version " + r.prompt.version + ")" : (r.error || r.detail);
+  $("#m5").className = "msg" + (ok ? "" : " bad"); mark(5, ok, ok ? "Called" : "Failed", !ok);
+};
+refresh();
+</script>
+</body>
+</html>
