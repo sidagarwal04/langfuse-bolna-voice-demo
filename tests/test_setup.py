@@ -92,13 +92,13 @@ class SetupApi(unittest.TestCase):
         self.assertFalse(s["keys"]["bolna"])
         self.assertIn("state", s["tunnel"])
 
-    def test_saving_keys_writes_env_makes_a_tool_token_and_checks_bolna(self):
+    def test_saving_keys_writes_env_and_checks_bolna(self):
         with mock.patch.object(bolna, "check_key", return_value="ok"):
             r = self.c.post("/api/setup/keys", json={"bolna": "bn-123"}).get_json()
         self.assertEqual(r["checks"]["bolna"], "ok")
         text = (pathlib.Path(self.tmp.name) / ".env").read_text()
         self.assertIn("BOLNA_API_KEY=bn-123", text)
-        self.assertRegex(text, r"TOOL_TOKEN=\w{24}")
+        self.assertNotIn("TOOL_TOKEN", text)
         self.assertTrue(self.c.get("/api/setup/status").get_json()["keys"]["bolna"])
 
     def test_agent_needs_key_and_address_then_saves_id(self):
@@ -244,3 +244,23 @@ class Token(unittest.TestCase):
         keep = "abc123def456abc123def456"
         os.environ["TOOL_TOKEN"] = keep
         self.assertEqual(server.tool_token(), keep)
+
+    def test_token_comes_from_the_bolna_key_so_it_survives_restarts(self):
+        import os, server
+        os.environ.pop("TOOL_TOKEN", None)
+        os.environ["BOLNA_API_KEY"] = "bn-aaa"
+        a, again = server.tool_token(), server.tool_token()
+        os.environ["BOLNA_API_KEY"] = "bn-bbb"
+        self.assertEqual(a, again)
+        self.assertNotEqual(a, server.tool_token())
+        os.environ.pop("BOLNA_API_KEY")
+
+    def test_tool_endpoint_rejects_a_wrong_token(self):
+        import os, server
+        os.environ.pop("TOOL_TOKEN", None); os.environ["BOLNA_API_KEY"] = "bn-aaa"
+        c = server.app.test_client()
+        body = {"date_text": "x", "call_sid": "c1"}
+        self.assertEqual(c.post("/tool/reschedule", json=body, headers={"Authorization": "Bearer nope"}).status_code, 401)
+        ok = c.post("/tool/reschedule", json=body, headers={"Authorization": f"Bearer {server.tool_token()}"})
+        self.assertEqual(ok.status_code, 200)
+        os.environ.pop("BOLNA_API_KEY")

@@ -4,6 +4,8 @@
   /tool/reschedule     the custom function Bolna calls mid-call
   /bolna/webhook       Bolna's post-call webhook (transcript, cost, latency)
 """
+import hashlib
+import hmac
 import json
 import os
 import threading
@@ -153,9 +155,7 @@ def finish_call(call, payload):
 # ---------- Bolna: custom function and webhook ----------
 
 def authorized():
-    token = os.getenv("TOOL_TOKEN")
-    if not token:
-        return True
+    token = tool_token()
     return request.headers.get("Authorization", "") in (f"Bearer {token}", token)
 
 
@@ -218,11 +218,18 @@ def have(name):
     return bool(os.getenv(name))
 
 
+_RANDOM = uuid.uuid4().hex
+
+
 def tool_token():
+    """The secret Bolna sends to /tool/reschedule. Nothing is stored: it is worked out from your
+    Bolna key, so the server and the agent always agree, even after a restart. Set TOOL_TOKEN in
+    .env only if you want to choose your own."""
     t = os.getenv("TOOL_TOKEN") or ""
-    if not t or "change" in t.lower():  # empty, or the placeholder copied from .env.example
-        envfile.upsert({"TOOL_TOKEN": uuid.uuid4().hex[:24]})
-    return os.getenv("TOOL_TOKEN")
+    if t and "change" not in t.lower():
+        return t
+    key = os.getenv("BOLNA_API_KEY") or _RANDOM
+    return hmac.new(key.encode(), b"voice-demo/tool-token", hashlib.sha256).hexdigest()[:32]
 
 
 @app.get("/api/setup/status")
@@ -362,7 +369,6 @@ def setup_call():
 
 if __name__ == "__main__":
     port = int(os.getenv("PORT", "8080"))
-    tool_token()  # replaces an empty or placeholder TOOL_TOKEN with a real one before anything uses it
     tunnel.start(port)
     page = "setup" if not (tracer.enabled and have("BOLNA_AGENT_ID")) else ""
     url = f"http://localhost:{port}/{page}"
