@@ -510,3 +510,62 @@ class WebCall(unittest.TestCase):
         call = server.get_call("web-x3", "bolna")
         server.finish_call(call, {"status": "completed", "transcript": "assistant: Hello\nuser: kal\nassistant: Done"})
         self.assertEqual([t["who"] for t in call.transcript], ["agent", "caller", "agent"])
+
+
+class Repoint(unittest.TestCase):
+    OLD, NEW = "https://old-one.trycloudflare.com", "https://new-two.trycloudflare.com"
+
+    def agent(self, url=None):
+        url = url or self.OLD
+        return {"agent_config": {"webhook_url": url + "/bolna/webhook", "agent_name": "keep me",
+                                 "tasks": [{"tools_config": {
+                                     "llm_agent": {"llm_config": {"provider": "sarvam", "model": "sarvam-105b-conversations"}},
+                                     "api_tools": {"tools": [{"name": "reschedule_appointment", "pre_call_message": bolna.FILLER}],
+                                                   "tools_params": {"reschedule_appointment": {"url": url + "/tool/reschedule"}}}}}]},
+                "agent_prompts": {"task_1": {"system_prompt": "{rules}"}}}
+
+    def test_old_address_is_swapped_everywhere_and_dashboard_settings_survive(self):
+        put = {}
+
+        class R:
+            status_code = 200
+            text = ""
+
+        def fake_put(url, json=None, headers=None, timeout=None):
+            put.update(url=url, body=json); return R()
+
+        with mock.patch.object(bolna, "get_agent", return_value=self.agent()), mock.patch.object(bolna.requests, "put", fake_put):
+            res = bolna.repoint_agent("a1", self.NEW)
+        self.assertTrue(res["ok"] and res["changed"])
+        text = __import__("json").dumps(put["body"])
+        self.assertNotIn("old-one", text)
+        self.assertEqual(text.count("new-two"), 2)
+        self.assertNotIn(bolna.FILLER, text)
+        self.assertIn("sarvam-105b-conversations", text)
+        self.assertEqual(put["body"]["agent_config"]["agent_name"], "keep me")
+
+    def test_nothing_is_sent_when_the_agent_already_points_here(self):
+        a = self.agent(self.NEW)
+        for t in a["agent_config"]["tasks"]:
+            t["tools_config"]["api_tools"]["tools"][0].pop("pre_call_message")
+        with mock.patch.object(bolna, "get_agent", return_value=a), \
+                mock.patch.object(bolna.requests, "put", side_effect=AssertionError("must not PUT")):
+            self.assertFalse(bolna.repoint_agent("a1", self.NEW)["changed"])
+
+    def test_unknown_agent_shape_is_not_written_back(self):
+        with mock.patch.object(bolna, "get_agent", return_value={"weird": 1}), \
+                mock.patch.object(bolna.requests, "put", side_effect=AssertionError("must not PUT")):
+            self.assertFalse(bolna.repoint_agent("a1", self.NEW)["ok"])
+
+    def test_page_is_told_when_the_agent_points_at_an_old_address(self):
+        with mock.patch.dict(os.environ, {"BOLNA_API_KEY": "bn-t", "BOLNA_AGENT_ID": "a1"}), \
+                mock.patch.object(server.tunnel, "public_url", return_value=self.NEW), \
+                mock.patch.object(server.bolna, "get_agent", return_value=self.agent()), \
+                mock.patch.object(server.requests, "get", side_effect=server.requests.ConnectionError()):
+            a = server.app.test_client().get("/api/web/info").get_json()["address"]
+        self.assertEqual((a["ok"], a["problem"]), (False, "stale"))
+        self.assertEqual(a["old"], [self.OLD])
+
+    def test_tool_has_no_english_filler(self):
+        self.assertNotIn("pre_call_message", bolna.function_def("https://x.example", "t"))
+        self.assertNotIn("pre_call_message", bolna.api_tools("https://x.example", "t")["tools"][0])

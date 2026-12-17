@@ -25,6 +25,7 @@ tracer = Tracer()
 model = pick_model()
 CALLS = {}
 CALLS_LOCK = threading.Lock()
+EVENTS = []  # the last things Bolna sent us, newest last: ("tool"|"webhook", time, note)
 WEB = {}  # the last web call minted from the demo page: when, and whether Langfuse was switched on for it
 
 
@@ -38,6 +39,11 @@ def get_call(call_id, mode, create=True):
                 WEB["used"] = True
             CALLS[call_id] = call
         return call
+
+
+def note_event(kind, note=""):
+    EVENTS.append({"kind": kind, "t": time.time(), "note": note})
+    del EVENTS[:-20]
 
 
 def view(call):
@@ -119,7 +125,38 @@ def web_info():
     agent_json = bolna.get_agent(os.getenv("BOLNA_AGENT_ID"))
     found = bolna.dashboard_settings(agent_json)
     return jsonify({"ready": True, "sdk": WEBCALL_SDK,
-                    "settings": bolna.summarize(found) if found else None})
+                    "settings": bolna.summarize(found) if found else None,
+                    "address": address_check(agent_json)})
+
+
+def address_check(agent_json):
+    """Can Bolna reach this server? The agent's saved tool and webhook address must be today's tunnel address."""
+    url = tunnel.public_url()
+    if not url:
+        return {"ok": False, "problem": "no_tunnel", "detail": "No public address yet. Is cloudflared running?"}
+    pointed = bolna.agent_addresses(agent_json) if agent_json else None
+    stale = [u for u in (pointed or []) if u != url]
+    try:
+        reach = requests.get(url + "/healthz", timeout=6).status_code == 200
+    except requests.RequestException:
+        reach = False
+    if stale:
+        return {"ok": False, "problem": "stale", "detail": "The agent still points at an old address, so Bolna cannot call the tool or send the report.", "current": url, "old": stale}
+    if not reach:
+        return {"ok": False, "problem": "unreachable", "detail": "This server's public address did not answer. Give the tunnel a few seconds, or restart it.", "current": url}
+    return {"ok": True, "current": url, "recent": [{"kind": e["kind"], "ago": int(time.time() - e["t"]), "note": e["note"]} for e in EVENTS[-3:]]}
+
+
+@app.post("/api/web/repoint")
+def web_repoint():
+    url = tunnel.public_url()
+    if not (web_ready() and url):
+        return jsonify({"error": "Needs the Bolna agent and a public address."}), 400
+    res = bolna.repoint_agent(os.getenv("BOLNA_AGENT_ID"), url)
+    if res["ok"]:
+        envfile.upsert({"BOLNA_AGENT_URL": url})
+        os.environ["BOLNA_AGENT_URL"] = url
+    return jsonify(res), (200 if res["ok"] else 502)
 
 
 @app.post("/api/web/session")
@@ -262,8 +299,10 @@ def authorized():
 @app.post("/tool/reschedule")
 def tool_reschedule():
     if not authorized():
+        note_event("tool", "rejected: wrong token (was the Bolna key changed? create the agent again)")
         return jsonify({"error": "unauthorized"}), 401
     body = request.get_json(force=True, silent=True) or {}
+    note_event("tool", str(body.get("date_text", ""))[:60])
     call_id = str(body.get("call_sid") or body.get("call_id") or f"bolna-{uuid.uuid4().hex[:8]}")
     call = get_call(call_id, "bolna")
     if body.get("prompt_version") and call.mode == "bolna":
@@ -279,6 +318,7 @@ def tool_reschedule():
 def bolna_webhook():
     payload = request.get_json(force=True, silent=True) or {}
     status = payload.get("status")
+    note_event("webhook", str(status))
     strings = set(deep_strings(payload))
     call = None
     with CALLS_LOCK:
@@ -471,9 +511,26 @@ def setup_call():
     return jsonify(res), (200 if res["ok"] else 502)
 
 
+def autosync_agent():
+    """A quick tunnel gets a new address every time the server starts. Once it is up, point the agent at it."""
+    for _ in range(90):
+        if tunnel.public_url() or tunnel.status().get("state") in ("missing", "error"):
+            break
+        time.sleep(1)
+    url = tunnel.public_url()
+    if not (url and web_ready()) or os.getenv("BOLNA_AGENT_URL") == url:
+        return
+    res = bolna.repoint_agent(os.getenv("BOLNA_AGENT_ID"), url)
+    print("[agent] pointed at", url, "->", "ok" if res["ok"] else res.get("detail"))
+    if res["ok"]:
+        envfile.upsert({"BOLNA_AGENT_URL": url})
+        os.environ["BOLNA_AGENT_URL"] = url
+
+
 if __name__ == "__main__":
     port = int(os.getenv("PORT", "8080"))
     tunnel.start(port)
+    threading.Thread(target=autosync_agent, daemon=True).start()
     page = "setup" if not (tracer.enabled and have("BOLNA_AGENT_ID")) else ""
     url = f"http://localhost:{port}/{page}"
     print(f"\nOpen {url}\n")

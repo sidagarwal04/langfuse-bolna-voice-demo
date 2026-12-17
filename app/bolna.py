@@ -1,5 +1,6 @@
 """Everything the demo asks of the Bolna API: create the agent (with the reschedule
 tool attached), place a call, check the key."""
+import json
 import os
 import re
 
@@ -24,7 +25,6 @@ def function_def(public_url, token):
         "description": ("Called when the caller wants to move, change or reschedule their appointment "
                         "to another day. Use for phrases like move my appointment, change the day, "
                         "or reschedule for tomorrow."),
-        "pre_call_message": "One moment, let me check that.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -50,7 +50,7 @@ def api_tools(public_url, token):
     """The same tool in the API's api_tools shape (tools + tools_params), as shown in
     Bolna's graph agent docs for custom HTTP tools."""
     f = function_def(public_url, token)
-    tool = {k: f[k] for k in ("name", "description", "pre_call_message", "parameters", "key")}
+    tool = {k: f[k] for k in ("name", "description", "parameters", "key")}
     params = {"url": f["value"]["url"], "method": "POST", "param": f["value"]["param"],
               "headers": {"Authorization": f"Bearer {token}"}}
     return {"tools": [tool], "tools_params": {f["name"]: params}}
@@ -206,6 +206,47 @@ def create_agent(public_url, token, language="en", inherit_from=None):
         if r.status_code in (401, 403):
             break
     return {"ok": False, "status": r.status_code, "detail": r.text[:600]}
+
+
+TUNNEL_URL = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+FILLER = "One moment, let me check that."
+
+
+def _rewrite(node, new_url):
+    """Swaps every old quick-tunnel address for the new one, and drops the English-only filler line."""
+    if isinstance(node, str):
+        return TUNNEL_URL.sub(new_url, node)
+    if isinstance(node, list):
+        return [_rewrite(x, new_url) for x in node]
+    if isinstance(node, dict):
+        return {k: _rewrite(v, new_url) for k, v in node.items()
+                if not (k == "pre_call_message" and v == FILLER)}
+    return node
+
+
+def agent_addresses(agent_json):
+    """Every quick-tunnel address the agent still points at (tool and webhook)."""
+    return sorted(set(TUNNEL_URL.findall(json.dumps(agent_json or {}))))
+
+
+def repoint_agent(agent_id, new_url):
+    """Points the existing agent's tool and webhook at the current address, in place. Everything else
+    (model, voice, ears, languages you added in the dashboard) is sent back as it was read."""
+    j = get_agent(agent_id)
+    if not isinstance(j, dict):
+        return {"ok": False, "detail": "Could not read the agent from Bolna."}
+    if not (j.get("agent_config") and j.get("agent_prompts")):
+        return {"ok": False, "detail": "Bolna's agent reply has a shape this page does not know how to send back."}
+    stale = [u for u in agent_addresses(j) if u != new_url]
+    if not stale and FILLER not in json.dumps(j):
+        return {"ok": True, "changed": False, "detail": "Already pointing at this address."}
+    body = {"agent_config": _rewrite(j["agent_config"], new_url), "agent_prompts": _rewrite(j["agent_prompts"], new_url)}
+    try:
+        r = requests.put(f"{API}/v2/agent/{agent_id}", json=body, headers=_headers(), timeout=30)
+    except requests.RequestException as exc:
+        return {"ok": False, "detail": f"Could not reach Bolna: {type(exc).__name__}"}
+    return {"ok": r.status_code < 300, "changed": True, "status": r.status_code,
+            "detail": "" if r.status_code < 300 else r.text[:400], "was": stale}
 
 
 def delete_agent(agent_id):

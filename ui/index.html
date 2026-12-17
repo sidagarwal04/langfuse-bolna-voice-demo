@@ -89,7 +89,7 @@ a{color:var(--yellow)}
 <header>
   <h1><span>Rescheduler</span> voice agent</h1>
   <span class="pill" id="p-btn" role="button" tabindex="0" title="Show the prompt text" style="cursor:pointer">Prompt <b id="p-name">...</b> (view)</span>
-  <span class="pill">Model <b id="p-model">...</b></span>
+  <span class="pill" id="p-model-pill">Model <b id="p-model">...</b></span>
   <span class="pill" id="p-lf-pill">Langfuse <b id="p-lf">...</b></span>
   <span class="pill" id="p-today"></span>
   <button class="ghost" id="promote">Promote Fixed prompt</button>
@@ -122,6 +122,7 @@ a{color:var(--yellow)}
         <option value="kn">Kannada</option>
       </select>
       <p class="sub" id="wlangnote">Other languages work once they are added under Languages &amp; Voice in the Bolna dashboard.</p>
+      <div class="blind" id="waddr" hidden></div>
       <div class="kv"><button id="wstart">Start web call</button><button class="ghost" id="wend" disabled>End call</button></div>
       <div class="wstate" id="wstate"></div>
     </div>
@@ -180,7 +181,7 @@ async function api(path, body) {
   return r.json();
 }
 
-let wT = 0, mode = null, webOn = false, wcall = null, wActive = false, wWaiting = false, webInfo = null, lastState = null, lfOn = null, lfKeys = false, callId = null, micOn = false, speaking = false, busy = false, lastCall = null, lightsOn = false, rec = null;
+let wT = 0, wEnd = 0, mode = null, webOn = false, wcall = null, wActive = false, wWaiting = false, webInfo = null, lastState = null, lfOn = null, lfKeys = false, callId = null, micOn = false, speaking = false, busy = false, lastCall = null, lightsOn = false, rec = null;
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 async function loadState() {
@@ -207,7 +208,8 @@ async function loadState() {
 
 function renderModel() {
   const web = mode === "web";
-  $("#p-model").textContent = web ? "set in the Bolna dashboard" : (lastState ? lastState.model : "...");
+  $("#p-model-pill").hidden = web;  // in a web call the model is Bolna's, shown in the dashboard box below
+  $("#p-model").textContent = lastState ? lastState.model : "...";
 }
 
 async function setMode(m) {
@@ -225,10 +227,27 @@ async function loadWebInfo() {
   try { i = await api("/api/web/info"); } catch (e) { return; }
   webInfo = i;
   const set = i.settings;
+  renderAddr(i.address);
   $("#wset").innerHTML = set
     ? `<b>Brain</b><span>${esc(set.llm)}</span><b>Ears</b><span>${esc(set.transcriber)}</span><b>Voice</b><span>${esc(set.voice)}</span>`
     : `<b>Brain</b><span>read from Bolna when the call starts</span>`;
   if (i.sdk && !window.BolnaWebCall) loadSdk(i.sdk).catch(() => {});  // ready before the click, so the browser lets the mic open
+}
+
+function renderAddr(a) {
+  const box = $("#waddr");
+  if (!a || a.ok) { box.hidden = !a; if (a) { box.className = "wset"; box.style.display = "block";
+    const r = (a.recent || []).map(e => e.kind + " " + e.ago + " s ago" + (e.note ? " (" + e.note + ")" : "")).join(", ");
+    box.innerHTML = "Bolna can reach this server." + (r ? " Last from Bolna: " + esc(r) + "." : " Nothing from Bolna yet."); } return; }
+  box.className = "blind"; box.style.display = ""; box.hidden = false;
+  box.innerHTML = "<b>Bolna cannot reach this server.</b> " + esc(a.detail) +
+    (a.problem === "stale" ? '<br><br><button id="repoint">Point the agent at this address</button> <span id="repoint-msg"></span>' : "");
+  const b = $("#repoint");
+  if (b) b.onclick = async () => {
+    b.disabled = true; $("#repoint-msg").textContent = "Updating...";
+    let r; try { r = await api("/api/web/repoint", {}); } catch (e) { r = {error: String(e)}; }
+    if (r.ok) { loadWebInfo(); } else { b.disabled = false; $("#repoint-msg").textContent = "Bolna said: " + (r.detail || r.error || "no") + " Use Create agent on the setup page instead."; }
+  };
 }
 
 function loadSdk(url) {
@@ -249,8 +268,8 @@ async function webStart() {
   try {
     if (!window.BolnaWebCall) await loadSdk((webInfo && webInfo.sdk) || "");
     wcall = new window.BolnaWebCall({sessionUrl: "/api/web/session"});
-    wcall.on("call-start", () => { wActive = true; wWaiting = true; wT = Date.now(); $("#wend").disabled = false; wmsg("Connected. Talk to Maya. She speaks first."); });
-    wcall.on("call-end", e => { wActive = false; $("#wend").disabled = true; $("#wstart").disabled = false;
+    wcall.on("call-start", () => { wActive = true; wWaiting = true; wT = Date.now(); wEnd = 0; $("#wend").disabled = false; wmsg("Connected. Talk to Maya. She speaks first."); });
+    wcall.on("call-end", e => { wActive = false; wEnd = Date.now(); $("#wend").disabled = true; $("#wstart").disabled = false;
       wmsg("Call ended" + (e && e.reason ? " (" + e.reason + ")" : "") + ". Waiting for Bolna's report of the call..."); });
     wcall.on("error", e => { wActive = false; wWaiting = false; $("#wend").disabled = true; $("#wstart").disabled = false;
       wmsg("Bolna said: " + ((e && (e.message || e.code)) || "something went wrong") + (e && e.scope === "customer" ? " (your account's call limit)" : "")); });
@@ -267,7 +286,13 @@ setInterval(async () => {  // follow the web call through our own server: tool r
   if (mode !== "web" || !wWaiting) return;
   if (Date.now() - wT > 600000) { wWaiting = false; return; }
   let r; try { r = await api("/api/web/call"); } catch (e) { return; }
-  if (!r.call) return;
+  if (!r.call) {
+    if (wEnd && !wActive && Date.now() - wEnd > 12000) {
+      wWaiting = false; loadWebInfo();
+      wmsg("The call ended and Bolna never reached this server, so there is nothing to show. Check the line above, then try again.");
+    }
+    return;
+  }
   lastCall = r.call; render();
   if (r.call.status === "completed") { wWaiting = false; wmsg("Call finished. Transcript and trace are on the right."); }
 }, 1500);
