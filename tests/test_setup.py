@@ -47,6 +47,17 @@ class Bolna(unittest.TestCase):
         self.assertNotIn("api_tools", bolna.agent_body("https://x", "t", with_tools=False)
                          ["agent_config"]["tasks"][0]["tools_config"])
 
+    def test_llm_is_bolna_gemma_and_overridable(self):
+        import os
+        llm = lambda: bolna.agent_body("https://x", "t")["agent_config"]["tasks"][0]["tools_config"]["llm_agent"]["llm_config"]
+        os.environ.pop("BOLNA_LLM_PROVIDER", None); os.environ.pop("BOLNA_LLM_MODEL", None)
+        self.assertEqual((llm()["provider"], llm()["model"]), ("bolna", "gemma-4-26b"))
+        os.environ["BOLNA_LLM_PROVIDER"], os.environ["BOLNA_LLM_MODEL"] = "p", "m"
+        try:
+            self.assertEqual((llm()["provider"], llm()["model"]), ("p", "m"))
+        finally:
+            os.environ.pop("BOLNA_LLM_PROVIDER"); os.environ.pop("BOLNA_LLM_MODEL")
+
     def test_falls_back_to_no_tool_when_bolna_rejects_it(self):
         def resp(code, js=None):
             m = mock.Mock(status_code=code, text="bad tool"); m.json.return_value = js or {}

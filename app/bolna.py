@@ -53,10 +53,20 @@ def api_tools(public_url, token):
     return {"tools": [tool], "tools_params": {f["name"]: params}}
 
 
+def LLM_PROVIDER():
+    """Bolna's own hosted LLM provider. Override with BOLNA_LLM_PROVIDER if your dashboard shows another name."""
+    return os.environ.get("BOLNA_LLM_PROVIDER") or "bolna"
+
+
+def LLM_MODEL():
+    """Gemma 4 26B on Bolna. Override with BOLNA_LLM_MODEL to the exact string in your dashboard's Model dropdown."""
+    return os.environ.get("BOLNA_LLM_MODEL") or "gemma-4-26b"
+
+
 def agent_body(public_url, token, language="en", with_tools=True):
     tools_config = {
         "llm_agent": {"agent_type": "simple_llm_agent", "agent_flow_type": "streaming",
-                      "llm_config": {"provider": "openai", "model": "gpt-4.1-mini",
+                      "llm_config": {"provider": LLM_PROVIDER(), "model": LLM_MODEL(),
                                      "max_tokens": 150, "temperature": 0.2}},
         "synthesizer": {"provider": "elevenlabs",
                         "provider_config": {"voice": "Angelica", "voice_id": "IkSv4tkouLJ6kYsQA7XD",
