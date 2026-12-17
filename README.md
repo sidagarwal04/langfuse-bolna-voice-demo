@@ -40,7 +40,7 @@ Bolna has no built in Langfuse switch, so the demo uses the two places Bolna cal
 | Custom function `POST /tool/reschedule` | Traced with the Langfuse SDK. The Bolna call ID becomes the trace ID seed and the session, so every tool call in one phone call lands in one trace. |
 | Post call webhook `POST /bolna/webhook` | On `completed`, adds the transcript, cost and latency to the same trace and a `bolna_status_completed` score. |
 
-The fix works the same way: the prompt lives in Langfuse, `place_call.py` reads the `production` label at call time. Inbound calls would need the prompt fetched by a tool at call start instead.
+The fix works the same way: the prompt lives in Langfuse, and the call button on the setup page (or `place_call.py`) reads the `production` label at call time. Inbound calls would need the prompt fetched by a tool at call start instead.
 
 ## Demo script (about 8 minutes)
 
@@ -54,16 +54,27 @@ If the phone call fails on stage, switch to the browser caller. It needs no phon
 
 ## What is tested, and what is not
 
-Tested here: the full flow with the simulated model (`python -m unittest tests.test_flow -v`, 5 tests covering the bug, the fix, the ambiguous "kal", and a fake Bolna tool call plus webhook landing on one call). The Langfuse SDK was pointed at a local fake server (`python tests/wire_check.py`) and sent the spans, the trace name, both scores and the trace ID. The UI was driven in headless Chromium.
+Tested here: `python -m unittest discover -s tests` runs 17 tests. They cover the bug, the fix, the ambiguous "kal", a fake Bolna tool call plus webhook landing on one call, the setup page endpoints, the `.env` writer, the tunnel address parser and the missing-prompt case in Langfuse setup. The Langfuse SDK was pointed at a local fake server (`python tests/wire_check.py`) and sent the spans, the trace name, both scores and the trace ID. The UI was driven in headless Chromium, including the mic flow with a fake speech engine that streams partial transcripts.
 
 **Not tested, because it needs your accounts:** a real OpenAI model (the Original prompt must actually make it pass the raw words; if it resolves the date anyway, tighten the first Original rule), the real Langfuse cloud (label moves, trace link), a real Bolna call (custom function attach, variable substitution, the exact webhook fields, Hindi and Kannada quality), browser speech recognition (Chrome works best), the Cloudflare tunnel, and the setup page against live accounts (it was exercised with fakes: the Bolna create call, the `api_tools` shape for attaching the tool, and the `/user/me` key check are taken from Bolna's docs, not confirmed against a real account). The webhook matcher searches the whole payload for the call ID because I could not confirm which field carries it. Do one full rehearsal before the event.
 
+## Troubleshooting
+
+| You see | Cause and fix |
+| --- | --- |
+| `Prompt not found ... version 1` during setup | A fresh Langfuse project has no prompt yet. Fixed in the current code: `git pull`, then press Create prompts on the setup page. |
+| `ngrok: command not found` after `pip install ngrok` | That installs a Python library, not the command. You do not need ngrok: the server starts a Cloudflare tunnel itself. Run `brew install cloudflared` once. |
+| Tunnel logs say `connection refused` | The server was not running on that port, or the tunnel dialed IPv6. The built-in tunnel uses `127.0.0.1`, so just run `python server.py` and leave it running. |
+| Step 4 says the address changed | The free tunnel address changes when the server restarts. Press Create agent again. |
+| Each word of one sentence appears as its own caller bubble | Some browsers stream partial transcripts. Fixed in the current code: one live bubble, then one turn when you pause. Chrome works best. |
+| The tool is missing in the agent's Tools tab | Bolna did not accept it through the API. Open "If the tool is missing" on the setup page and paste the JSON. |
+
 ## The talk deck
 
-`deck/voice-agent-lying.html` is the 20 slide talk as one offline file: fonts are embedded, so it works with no internet.
+`deck/voice-agent-lying.html` is the 20 slide talk as one offline file, in the same case-file style as the GITEX talk. Fonts and images are embedded, so it works with no internet.
 Open it in a browser. Arrow keys or space to move, `N` for speaker notes, `F` for full screen. The mouse cursor hides itself after 1.5 seconds.
 Slide sources are in `deck/src`. Edit them, then run `python deck/build_deck.py` to rebuild the file.
 
 ## Files
 
-`server.py` Flask app and Bolna endpoints. `app/` tracing, prompts, tool, model, date logic. `ui/index.html` the demo screen, `ui/setup.html` the setup page. `setup_langfuse.py`, `promote.py`, `place_call.py`, `bolna/create_agent.py`. `tests/` the checks above.
+`server.py` Flask app, Bolna endpoints and setup endpoints. `app/` tracing, prompts, tool, model, date logic, `.env` writer, tunnel, Bolna client. `ui/index.html` the demo screen, `ui/setup.html` the setup page. `setup_langfuse.py`, `promote.py`, `place_call.py`, `bolna/create_agent.py`. `tests/` the checks above.

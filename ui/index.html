@@ -25,7 +25,7 @@ main{display:grid;grid-template-columns:minmax(300px,1fr) minmax(300px,1fr) minm
 .card .sub{margin:-8px 0 0;color:var(--mute);font-size:14px}
 select,input[type=text]{font:inherit;background:var(--ink);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:9px 12px;width:100%}
 .mic{width:96px;height:96px;border-radius:50%;align-self:center;font-size:15px;line-height:1.2}
-.mic.on{background:var(--text);box-shadow:0 0 0 8px rgba(251,255,86,.25)}
+.mic.on{background:var(--text);color:var(--ink);box-shadow:0 0 0 8px rgba(251,255,86,.25)}
 .hint{text-align:center;color:var(--mute);font-size:14px;min-height:20px}
 .chat{display:flex;flex-direction:column;gap:8px;overflow:auto;flex:1}
 .bub{padding:10px 14px;border-radius:4px;max-width:92%;border:1px solid var(--line)}
@@ -120,7 +120,7 @@ async function api(path, body) {
   return r.json();
 }
 
-let callId = null, micOn = false, speaking = false, lastCall = null, lightsOn = false, rec = null;
+let callId = null, micOn = false, speaking = false, busy = false, lastCall = null, lightsOn = false, rec = null;
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 async function loadState() {
@@ -158,10 +158,14 @@ async function startCall() {
 
 async function sendTurn(text) {
   text = (text || "").trim();
-  if (!text || !callId) return;
+  if (!text || !callId || busy) return;
+  busy = true; stopRec();
   bubble("caller", text);
   $("#hint").textContent = "Agent is thinking...";
-  const r = await api("/api/turn", {call_id: callId, text});
+  let r;
+  try { r = await api("/api/turn", {call_id: callId, text}); }
+  catch (e) { busy = false; $("#hint").textContent = "Something went wrong: " + e.message; afterSpeech(); return; }
+  busy = false;
   bubble("agent", r.reply);
   lastCall = r.call; render();
   $("#hint").textContent = "";
@@ -178,13 +182,39 @@ function speak(text) {
 }
 function afterSpeech() { if (micOn && callId) startRec(); }
 
+function liveBubble(text) {
+  let d = $("#live");
+  if (!text) { d && d.remove(); return; }
+  if (!d) {
+    d = document.createElement("div"); d.id = "live"; d.className = "bub caller"; d.style.opacity = ".6";
+    d.innerHTML = "<small>CALLER, SPEAKING</small><span></span>"; $("#chat").appendChild(d);
+  }
+  d.lastChild.textContent = text; $("#chat").scrollTop = 1e9;
+}
+
 function startRec() {
-  if (!SR || speaking) return;
+  if (!SR || speaking || busy) return;
   stopRec();
-  rec = new SR(); rec.lang = $("#lang").value; rec.interimResults = false; rec.maxAlternatives = 1;
-  rec.onresult = e => { micOn && sendTurn(e.results[0][0].transcript); };
+  // Browsers differ: some send growing partial results even when asked not to.
+  // Show the partial text in one live bubble and send ONE turn when the sentence ends
+  // (a final result, or 1.2 s of silence after the last change).
+  let sent = false, timer = null, text = "";
+  const commit = () => {
+    if (sent || !text.trim()) return;
+    sent = true; clearTimeout(timer); liveBubble("");
+    const t = text; stopRec(); micOn && sendTurn(t);
+  };
+  rec = new SR(); rec.lang = $("#lang").value; rec.interimResults = true; rec.maxAlternatives = 1;
+  rec.onresult = e => {
+    if (sent || !micOn) return;
+    text = Array.from(e.results).map(r => r[0].transcript).join(" ").replace(/\s+/g, " ").trim();
+    liveBubble(text);
+    clearTimeout(timer);
+    if (e.results[e.results.length - 1].isFinal) commit(); else timer = setTimeout(commit, 1200);
+  };
   rec.onerror = e => { $("#hint").textContent = "Mic error: " + e.error; };
-  rec.onend = () => { if (micOn && callId && !speaking) setTimeout(startRec, 300); };
+  rec.onend = () => { clearTimeout(timer); if (!sent) { commit(); if (!sent) liveBubble(""); }
+    if (micOn && callId && !speaking && !busy) setTimeout(startRec, 300); };
   try { rec.start(); $("#hint").textContent = "Listening..."; } catch (e) {}
 }
 function stopRec() { if (rec) { rec.onend = null; try { rec.stop(); } catch (e) {} rec = null; } }
