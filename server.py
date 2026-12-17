@@ -13,7 +13,7 @@ import uuid
 import requests
 from flask import Flask, jsonify, request, send_from_directory
 
-from app import agent, bolna, envfile, promptstore, setup_ops, tools, tunnel
+from app import agent, bolna, i18n, envfile, promptstore, setup_ops, tools, tunnel
 from app.config import today
 from app.llm import pick_model
 from app.tracing import Tracer
@@ -107,7 +107,8 @@ def call_greet():
     call = get_call((request.get_json(force=True))["call_id"], "browser", create=False)
     if call is None:
         return jsonify({"error": "unknown call"}), 404
-    return jsonify({"reply": agent.greet(call, bolna.WELCOME)})
+    call.language = i18n.code((request.get_json(force=True)).get("lang"))
+    return jsonify({"reply": agent.greet(call, i18n.say(call.language, "welcome"))})
 
 
 @app.post("/api/turn")
@@ -116,6 +117,7 @@ def turn():
     call = get_call(body["call_id"], "browser", create=False)
     if call is None:
         return jsonify({"error": "unknown call"}), 404
+    call.language = i18n.code(body.get("lang"))
     reply = agent.run_turn(tracer, model, call, body["text"])
     return jsonify({"reply": reply, "model": model.name, "model_error": getattr(model, "error", None),
                     "call": json.loads(json.dumps(view(call), default=str))})

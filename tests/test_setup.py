@@ -205,3 +205,29 @@ class Resilient(unittest.TestCase):
         self.assertIn("RuntimeError", m.error)
         self.assertTrue(out["tool_calls"] or out["content"])
         self.assertIn("failed", m.name)
+
+
+class Languages(unittest.TestCase):
+    def test_hindi_call_gets_hindi_greeting_and_replies(self):
+        import server
+        c = server.app.test_client()
+        cid = c.post("/api/call/start", json={}).get_json()["call_id"]
+        g = c.post("/api/call/greet", json={"call_id": cid, "lang": "hi-IN"}).get_json()["reply"]
+        self.assertIn("नमस्ते", g)
+        r = c.post("/api/turn", json={"call_id": cid, "text": "मेरी अपॉइंटमेंट मंगलवार को कर दो", "lang": "hi-IN"}).get_json()
+        self.assertRegex(r["reply"], "[\u0900-\u097F]")
+        self.assertNotRegex(r["reply"], "Done|Sure")
+
+    def test_native_script_day_words_resolve_and_stay_ambiguous(self):
+        import datetime as dt
+        from app.dates import is_ambiguous, reference_resolve
+        today = dt.date(2026, 12, 17)
+        self.assertEqual(reference_resolve("कल", today), dt.date(2026, 12, 18))
+        self.assertEqual(reference_resolve("परसों", today), dt.date(2026, 12, 19))
+        self.assertTrue(is_ambiguous("कल"))
+        self.assertEqual(reference_resolve("ನಾಳೆ", today), dt.date(2026, 12, 18))
+
+    def test_bolna_agent_speaks_the_chosen_language(self):
+        b = bolna.agent_body("https://x", "t", "hi")["agent_config"]
+        self.assertIn("नमस्ते", b["agent_welcome_message"])
+        self.assertIn("Speak only in Hindi", bolna.agent_body("https://x", "t", "hi")["agent_prompts"]["task_1"]["system_prompt"])

@@ -1,7 +1,7 @@
 """One caller turn: prompt from Langfuse, LLM, tool, LLM again."""
 import json
 
-from . import promptstore, tools
+from . import i18n, promptstore, tools
 from .llm import TOOLS  # noqa: F401  (kept for clarity of what the model sees)
 
 
@@ -14,7 +14,7 @@ def start_call(tracer, call_id, mode):
     return call
 
 
-def greet(call, text):
+def greet(call, text):  # text: the greeting in the caller's language
     """The agent speaks first, like Bolna's welcome message. No LLM call; it joins the history once."""
     with call.lock:
         if call.transcript:
@@ -33,7 +33,10 @@ def run_turn(tracer, model, call, user_text):
             call.history.append({"role": "user", "content": user_text})
             reply = ""
             for _ in range(3):
-                messages = [{"role": "system", "content": call.prompt_text}] + call.history
+                lang = getattr(call, "language", "en")
+                system = call.prompt_text + (f"\nCALLER_LANGUAGE: {lang} ({i18n.NAMES[lang]}). "
+                                              f"Reply only in {i18n.NAMES[lang]}.")
+                messages = [{"role": "system", "content": system}] + call.history
                 gen_kw = {"model": model.name, "input": messages}
                 if call.prompt_client is not None:
                     gen_kw["prompt"] = call.prompt_client

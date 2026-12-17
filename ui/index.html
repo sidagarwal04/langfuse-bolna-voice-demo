@@ -163,7 +163,7 @@ async function sendTurn(text) {
   bubble("caller", text);
   $("#hint").textContent = "Agent is thinking...";
   let r;
-  try { r = await api("/api/turn", {call_id: callId, text}); }
+  try { r = await api("/api/turn", {call_id: callId, text, lang: $("#lang").value}); }
   catch (e) { busy = false; $("#hint").textContent = "Something went wrong: " + e.message; afterSpeech(); return; }
   busy = false;
   bubble("agent", r.reply);
@@ -179,7 +179,7 @@ async function greetFirst() {
   if (greeted || !callId) return startRec();
   greeted = true; busy = true; stopRec();
   let r;
-  try { r = await api("/api/call/greet", {call_id: callId}); }
+  try { r = await api("/api/call/greet", {call_id: callId, lang: $("#lang").value}); }
   catch (e) { busy = false; return startRec(); }
   busy = false;
   bubble("agent", r.reply);

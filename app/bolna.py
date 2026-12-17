@@ -5,9 +5,12 @@ import re
 
 import requests
 
+from . import i18n
+
 API = os.environ.get("BOLNA_API_BASE", "https://api.bolna.ai")
 PROMPT = ("{rules}\n\n"
           "(Internal, never say this aloud. Call ID: {call_sid}. Prompt version: {prompt_version}.)")
+PROMPT_LANGUAGE = "\n\nSpeak only in {name} for the whole call, including the first reply."
 
 
 def _headers():
@@ -129,7 +132,7 @@ def agent_body(public_url, token, language="en", with_tools=True):
     return {
         "agent_config": {
             "agent_name": "Maya, Sunrise Clinic rescheduler",
-            "agent_welcome_message": WELCOME,
+            "agent_welcome_message": i18n.say(language, "welcome"),
             "webhook_url": f"{public_url}/bolna/webhook",
             "tasks": [{
                 "task_type": "conversation",
@@ -138,7 +141,7 @@ def agent_body(public_url, token, language="en", with_tools=True):
                 "task_config": {"call_terminate": 180, "hangup_after_silence": 10},
             }],
         },
-        "agent_prompts": {"task_1": {"system_prompt": PROMPT}},
+        "agent_prompts": {"task_1": {"system_prompt": PROMPT + PROMPT_LANGUAGE.format(name=i18n.NAMES[i18n.code(language)])}},
     }
 
 

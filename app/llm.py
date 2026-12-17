@@ -8,7 +8,8 @@ import os
 import re
 
 from .config import MODEL, today
-from .dates import is_ambiguous, pretty, reference_resolve
+from .dates import NATIVE, is_ambiguous, reference_resolve
+from .i18n import pretty_date, say
 
 TOOLS = [{
     "type": "function",
@@ -24,7 +25,7 @@ TOOLS = [{
     },
 }]
 
-YES = re.compile(r"\b(yes|yeah|yep|ok|okay|sure|haan|haanji|ha|houdu|sari|confirm)\b", re.I)
+YES = re.compile(r"(\b(yes|yeah|yep|ok|okay|sure|haan|haanji|ha|houdu|sari|confirm)\b|हाँ|हां|हा|जी|ಹೌದು|ಸರಿ)", re.I)
 PHRASE = re.compile(r"(?:\bto|\bfor|\bon)\s+(.+?)[\s\.\?!]*$", re.I)
 
 
@@ -54,6 +55,7 @@ class SimulatedModel:
 
     def chat(self, messages):
         system = messages[0]["content"]
+        self.lang = (re.search(r"CALLER_LANGUAGE: (\w\w)", system) or [None, "en"])[1]
         fixed = "YYYY-MM-DD" in system
         last = messages[-1]
         if last["role"] == "tool":
@@ -63,11 +65,14 @@ class SimulatedModel:
         if fixed:
             return self._fixed_turn(messages, user, phrase)
         if reference_resolve(phrase, today()) is None and not is_ambiguous(phrase):
-            return {"content": "Sure. Which day would you like?", "tool_calls": [], "usage": None}
+            return {"content": say(self.lang, "which_day"), "tool_calls": [], "usage": None}
         return self._call(phrase)
 
     @staticmethod
     def _phrase(text):
+        for word in sorted(NATIVE, key=len, reverse=True):  # Hindi or Kannada day word in the sentence
+            if word in text:
+                return word
         m = PHRASE.search(text.strip())
         return (m.group(1) if m else text).strip()
 
@@ -85,12 +90,12 @@ class SimulatedModel:
                 if d:
                     return self._call(d.isoformat())
         if is_ambiguous(phrase):
-            return {"content": f"Just to check, do you mean tomorrow when you say {phrase}?",
+            return {"content": say(self.lang, "check", phrase=phrase),
                     "tool_calls": [], "usage": None}
         d = reference_resolve(phrase, today())
         if d is None:
-            return {"content": "Sure. Which day would you like?", "tool_calls": [], "usage": None}
-        return {"content": f"That is {pretty(d)} at 4 PM. Shall I book it?",
+            return {"content": say(self.lang, "which_day"), "tool_calls": [], "usage": None}
+        return {"content": say(self.lang, "shall", date=pretty_date(d, self.lang)),
                 "tool_calls": [], "usage": None}
 
     def _after_tool(self, messages, fixed):
@@ -99,10 +104,10 @@ class SimulatedModel:
             for text in reversed(users):
                 d = reference_resolve(self._phrase(text), today())
                 if d:
-                    return {"content": f"Done. You are booked for {pretty(d)} at 4 PM.",
+                    return {"content": say(self.lang, "done", date=pretty_date(d, self.lang)),
                             "tool_calls": [], "usage": None}
         phrase = self._phrase(users[-1])
-        return {"content": f"Done. You are booked for {phrase} at 4 PM.",
+        return {"content": say(self.lang, "done", date=phrase),
                 "tool_calls": [], "usage": None}
 
 

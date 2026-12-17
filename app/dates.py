@@ -18,6 +18,23 @@ TODAY = {"today", "aaj", "indu"}
 AMBIGUOUS = {"kal", "parso", "parson", "parsoon"}
 
 
+NATIVE = {  # Hindi and Kannada script, as a speech engine returns it, mapped to the words above
+    "परसों": "parso", "परसो": "parso", "कल": "kal", "आज": "aaj",
+    "सोमवार": "somvar", "मंगलवार": "mangalvar", "बुधवार": "budhvar", "गुरुवार": "guruvar",
+    "शुक्रवार": "shukravar", "शनिवार": "shanivar", "रविवार": "ravivar",
+    "ನಾಳೆ": "nale", "ಇಂದು": "indu",
+    "ಸೋಮವಾರ": "somvar", "ಮಂಗಳವಾರ": "mangalvar", "ಬುಧವಾರ": "budhvar", "ಗುರುವಾರ": "guruvar",
+    "ಶುಕ್ರವಾರ": "shukravar", "ಶನಿವಾರ": "shanivar", "ಭಾನುವಾರ": "ravivar",
+}
+
+
+def _norm(text):
+    t = text or ""
+    for native, latin in sorted(NATIVE.items(), key=lambda kv: -len(kv[0])):
+        t = t.replace(native, f" {latin} ")
+    return t
+
+
 def parse_iso(text: str):
     try:
         return dt.date.fromisoformat(text.strip())
@@ -38,12 +55,12 @@ def buggy_parse(text: str, today: dt.date):
 
 
 def is_ambiguous(text: str) -> bool:
-    words = set(re.findall(r"[a-z]+", (text or "").lower()))
+    words = set(re.findall(r"[a-z]+", _norm(text).lower()))
     return bool(words & AMBIGUOUS)
 
 
 def reference_resolve(text: str, today: dt.date):
-    t = (text or "").strip().lower()
+    t = _norm(text).strip().lower()
     iso = parse_iso(t)
     if iso:
         return iso
