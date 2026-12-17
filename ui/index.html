@@ -170,7 +170,7 @@ a{color:var(--yellow)}
     </div>
   </section>
 </main>
-<footer style="padding:10px 16px 24px;color:var(--mute);font-size:13px">Phone calls and keys: <a href="/setup">open setup</a></footer>
+<footer style="padding:10px 16px 24px;color:var(--mute);font-size:13px"><a href="/setup">Setup</a>: keys, voice, phone test call</footer>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -234,13 +234,17 @@ async function loadWebInfo() {
   if (i.sdk && !window.BolnaWebCall) loadSdk(i.sdk).catch(() => {});  // ready before the click, so the browser lets the mic open
 }
 
+let addrTries = 0, addrTimer = null;
 function renderAddr(a) {
+  clearTimeout(addrTimer);
+  if (a && !a.ok && ["starting", "unreachable"].includes(a.problem) && addrTries++ < 20) addrTimer = setTimeout(loadWebInfo, 3000);
+  if (a && a.ok) addrTries = 0;
   const box = $("#waddr");
   if (!a || a.ok) { box.hidden = !a; if (a) { box.className = "wset"; box.style.display = "block";
     const r = (a.recent || []).map(e => e.kind + " " + e.ago + " s ago" + (e.note ? " (" + e.note + ")" : "")).join(", ");
     box.innerHTML = "Bolna can reach this server." + (r ? " Last from Bolna: " + esc(r) + "." : " Nothing from Bolna yet."); } return; }
   box.className = "blind"; box.style.display = ""; box.hidden = false;
-  box.innerHTML = "<b>Bolna cannot reach this server.</b> " + esc(a.detail) +
+  box.innerHTML = "<b>" + (a.problem === "starting" ? "Getting ready." : "Bolna cannot reach this server.") + "</b> " + esc(a.detail) +
     (a.problem === "stale" ? '<br><br><button id="repoint">Point the agent at this address</button> <span id="repoint-msg"></span>' : "");
   const b = $("#repoint");
   if (b) b.onclick = async () => {

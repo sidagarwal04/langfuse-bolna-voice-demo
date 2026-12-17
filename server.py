@@ -133,7 +133,13 @@ def address_check(agent_json):
     """Can Bolna reach this server? The agent's saved tool and webhook address must be today's tunnel address."""
     url = tunnel.public_url()
     if not url:
-        return {"ok": False, "problem": "no_tunnel", "detail": "No public address yet. Is cloudflared running?"}
+        st = tunnel.status()
+        if st.get("state") == "starting":
+            return {"ok": False, "problem": "starting", "detail": "The tunnel is still starting. This page will check again in a few seconds."}
+        if os.getenv("DEMO_NO_TUNNEL") == "1":
+            return {"ok": False, "problem": "no_tunnel", "detail": "The tunnel is switched off (DEMO_NO_TUNNEL). Remove it, or set PUBLIC_URL in .env."}
+        return {"ok": False, "problem": "no_tunnel",
+                "detail": st.get("error") or "No tunnel is running. Restart the server with cloudflared installed, or set PUBLIC_URL in .env."}
     pointed = bolna.agent_addresses(agent_json) if agent_json else None
     stale = [u for u in (pointed or []) if u != url]
     try:
