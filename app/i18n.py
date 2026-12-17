@@ -27,6 +27,9 @@ STRINGS = {
     },
 }
 
+# Auto mode does not know the caller's language yet, so the greeting says it in both. One line per language.
+AUTO_WELCOME = STRINGS["en"]["welcome"] + "\n" + "नमस्ते! मैं आपकी क्या मदद कर सकती हूँ?"
+
 WEEKDAY = {
     "hi": ["सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार", "रविवार"],
     "kn": ["ಸೋಮವಾರ", "ಮಂಗಳವಾರ", "ಬುಧವಾರ", "ಗುರುವಾರ", "ಶುಕ್ರವಾರ", "ಶನಿವಾರ", "ಭಾನುವಾರ"],

@@ -109,8 +109,10 @@ def call_greet():
     call = get_call((request.get_json(force=True))["call_id"], "browser", create=False)
     if call is None:
         return jsonify({"error": "unknown call"}), 404
-    call.language = i18n.code((request.get_json(force=True)).get("lang"))
-    return jsonify({"reply": agent.greet(call, i18n.say(call.language, "welcome"))})
+    lang = (request.get_json(force=True)).get("lang")
+    call.language = "en" if lang == "auto" else i18n.code(lang)
+    text = i18n.AUTO_WELCOME if lang == "auto" else i18n.say(call.language, "welcome")
+    return jsonify({"reply": agent.greet(call, text)})
 
 
 @app.post("/api/turn")

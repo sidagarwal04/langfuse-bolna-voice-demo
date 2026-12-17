@@ -199,7 +199,7 @@ async function greetFirst() {
   greeted = true; busy = true; stopRec();
   let r;
   curLang = $("#lang").value === "auto" ? "en-IN" : $("#lang").value;
-  try { r = await api("/api/call/greet", {call_id: callId, lang: curLang}); }
+  try { r = await api("/api/call/greet", {call_id: callId, lang: $("#lang").value}); }
   catch (e) { busy = false; return startRec(); }
   busy = false;
   bubble("agent", r.reply);
@@ -224,15 +224,19 @@ if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = () => {};
 
 function speak(text) {
   if (!$("#voice").checked || !("speechSynthesis" in window)) return afterSpeech();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = curLang;
-  const fv = femaleVoice(u.lang);
-  let set = false;
-  if (fv) { try { u.voice = fv; u.lang = fv.lang; u.pitch = 1; set = true; } catch (e) {} }
-  if (!set) { u.pitch = 1.3; $("#langnote").textContent = "No female voice found for this language in your browser, so Maya's pitch is raised. Install one in your system voice settings, or use Chrome."; }
-  speaking = true; stopRec();
-  u.onend = u.onerror = () => { speaking = false; afterSpeech(); };
-  speechSynthesis.cancel(); speechSynthesis.speak(u);
+  const lines = String(text).split("\n").map(t => t.trim()).filter(Boolean);
+  speaking = true; stopRec(); speechSynthesis.cancel();
+  lines.forEach((line, i) => {
+    const u = new SpeechSynthesisUtterance(line);
+    const hi = /[\u0900-\u097F]/.test(line), kn = /[\u0C80-\u0CFF]/.test(line);
+    u.lang = lines.length > 1 ? (hi ? "hi-IN" : kn ? "kn-IN" : "en-IN") : curLang;
+    const fv = femaleVoice(u.lang);
+    let set = false;
+    if (fv) { try { u.voice = fv; u.lang = fv.lang; u.pitch = 1; set = true; } catch (e) {} }
+    if (!set) { u.pitch = 1.3; $("#langnote").textContent = "No female voice found for this language in your browser, so Maya's pitch is raised. Install one in your system voice settings, or use Chrome."; }
+    if (i === lines.length - 1) u.onend = u.onerror = () => { speaking = false; afterSpeech(); };
+    speechSynthesis.speak(u);
+  });
 }
 function afterSpeech() { if (micOn && callId) startRec(); }
 

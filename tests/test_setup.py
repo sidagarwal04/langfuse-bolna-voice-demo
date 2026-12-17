@@ -264,3 +264,14 @@ class Token(unittest.TestCase):
         ok = c.post("/tool/reschedule", json=body, headers={"Authorization": f"Bearer {server.tool_token()}"})
         self.assertEqual(ok.status_code, 200)
         os.environ.pop("BOLNA_API_KEY")
+
+
+class AutoGreeting(unittest.TestCase):
+    def test_auto_mode_greets_in_english_and_hindi(self):
+        import server
+        c = server.app.test_client()
+        cid = c.post("/api/call/start", json={}).get_json()["call_id"]
+        g = c.post("/api/call/greet", json={"call_id": cid, "lang": "auto"}).get_json()["reply"]
+        self.assertIn("How can I help", g)
+        self.assertIn("नमस्ते", g)
+        self.assertEqual(server.get_call(cid, "browser", create=False).language, "en")
