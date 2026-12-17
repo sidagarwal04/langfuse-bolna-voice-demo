@@ -57,6 +57,12 @@ a{color:var(--yellow)}
 .scores{display:flex;gap:8px;flex-wrap:wrap}
 .legend{color:var(--mute);font-size:13px}
 #lf-body{display:flex;flex-direction:column;gap:12px;overflow:auto}
+#promptdlg{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:20px 24px;width:min(720px,92vw)}
+#promptdlg::backdrop{background:rgba(0,0,0,.65)}
+#promptdlg .pd-head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:12px}
+#promptdlg h3{margin:0;font-size:16px;line-height:1.4;color:var(--text)}
+#promptdlg pre{margin:0;white-space:pre-wrap;font-size:14px;line-height:1.55;background:#0d0b05;border:1px solid var(--line);border-radius:6px;padding:14px 16px;color:var(--text)}
+#promptdlg .pd-hint{margin:12px 0 0;color:var(--mute);font-size:12px}
 </style>
 </head>
 <body>
@@ -68,7 +74,11 @@ a{color:var(--yellow)}
   <span class="pill" id="p-today"></span>
   <button class="ghost" id="promote">Promote Fixed prompt</button>
 </header>
-<div id="promptbox" hidden style="margin:12px 16px 0;padding:14px 18px;border:1px solid var(--line);border-radius:6px;background:var(--panel)"><h3 style="margin:0 0 8px;font-size:14px"></h3><pre style="margin:0;white-space:pre-wrap;font-size:13px"></pre></div>
+<dialog id="promptdlg" aria-labelledby="pd-title">
+  <div class="pd-head"><h3 id="pd-title"></h3><button class="ghost" id="pd-close" aria-label="Close">Close</button></div>
+  <pre id="pd-text"></pre>
+  <p class="pd-hint">Press Esc or click outside to close.</p>
+</dialog>
 
 <main>
   <section class="card" id="caller">
@@ -131,8 +141,8 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 async function loadState() {
   const s = await api("/api/state");
   $("#p-name").textContent = s.prompt.name;
-  $("#promptbox pre").textContent = s.prompt.text || "";
-  $("#promptbox h3").textContent = "Prompt " + s.prompt.name + " (version " + s.prompt.version + "). This is what Maya is told at the start of every call.";
+  $("#pd-text").textContent = s.prompt.text || "";
+  $("#pd-title").textContent = "Prompt " + s.prompt.name + " (version " + s.prompt.version + "): what Maya is told at the start of every call";
   $("#p-model").textContent = s.model;
   $("#p-lf").textContent = s.langfuse ? "connected" : "off (local view)";
   $("#p-today").textContent = s.today;
@@ -333,7 +343,9 @@ $("#mic").onclick = () => {
   greetFirst();
 };
 $("#p-btn").onkeydown = e => { if (e.key === "Enter" || e.key === " ") $("#p-btn").click(); };
-$("#p-btn").onclick = () => { $("#promptbox").hidden = !$("#promptbox").hidden; };
+$("#p-btn").onclick = () => $("#promptdlg").showModal();
+$("#pd-close").onclick = () => $("#promptdlg").close();
+$("#promptdlg").addEventListener("click", e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 $("#lights").onclick = () => { lightsOn = !lightsOn; renderTrace(); };
 $("#promote").onclick = async () => { await api("/api/prompt/promote", {to: $("#promote").dataset.to}); loadState(); };
 
