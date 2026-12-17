@@ -292,15 +292,16 @@ setInterval(async () => {  // follow the web call through our own server: tool r
   if (mode !== "web" || !wWaiting) return;
   if (Date.now() - wT > 600000) { wWaiting = false; return; }
   let r; try { r = await api("/api/web/call"); } catch (e) { return; }
+  if (r.ended && DEBUG) wmsg("Bolna says the call ended: " + r.ended);
   if (!r.call) {
-    if (wEnd && !wActive && Date.now() - wEnd > 12000) {
+    if (wEnd && !wActive && Date.now() - wEnd > 45000) {
       wWaiting = false; loadWebInfo();
       wmsg(DEBUG ? "The call ended and Bolna never reached this server, so there is nothing to show. Check the address line above." : "The call ended before it could finish. Please try again.");
     }
     return;
   }
   lastCall = r.call; render();
-  if (r.call.status === "completed") { wWaiting = false; wmsg("Call finished. Transcript and trace are on the right."); }
+  if (r.call.status === "completed") { wWaiting = false; wmsg(DEBUG && r.ended ? "Call finished. Bolna says it ended: " + r.ended : "Call finished. Transcript and trace are on the right."); }
 }, 1500);
 
 function renderLfPill() {

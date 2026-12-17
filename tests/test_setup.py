@@ -231,7 +231,9 @@ class Languages(unittest.TestCase):
     def test_bolna_agent_speaks_the_chosen_language(self):
         b = bolna.agent_body("https://x", "t", "hi")["agent_config"]
         self.assertIn("नमस्ते", b["agent_welcome_message"])
-        self.assertIn("Speak only in Hindi", bolna.agent_body("https://x", "t", "hi")["agent_prompts"]["task_1"]["system_prompt"])
+        prompt = bolna.agent_body("https://x", "t", "hi")["agent_prompts"]["task_1"]["system_prompt"]
+        self.assertIn("switch with them", prompt)
+        self.assertNotIn("Speak only in", prompt)
 
 
 class Token(unittest.TestCase):
@@ -622,7 +624,7 @@ class SelfHealing(unittest.TestCase):
 
         with mock.patch.dict(os.environ, env), \
                 mock.patch.object(server.tunnel, "public_url", return_value="https://new.trycloudflare.com"), \
-                mock.patch.object(server.bolna, "repoint_agent", lambda a, u: calls.append(u) or {"ok": True}), \
+                mock.patch.object(server.bolna, "repoint_agent", lambda a, u, t=None: calls.append(u) or {"ok": True}), \
                 mock.patch.object(server.envfile, "upsert"), \
                 mock.patch.object(server.requests, "post", lambda *a, **k: R()):
             c = server.app.test_client()
@@ -635,3 +637,53 @@ class SelfHealing(unittest.TestCase):
         html = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui", "index.html"), encoding="utf-8").read()
         self.assertNotIn('href="/setup"', html)
         self.assertNotIn("Bolna dashboard", html)
+
+
+class Migration(unittest.TestCase):
+    NEW = "https://new-two.trycloudflare.com"
+
+    def agent(self):
+        return {"agent_config": {"agent_name": "x", "tasks": [{"tools_config": {"api_tools": {
+                    "tools": [{"name": "reschedule_appointment"}],
+                    "tools_params": {"reschedule_appointment": {"url": self.NEW + "/tool/reschedule",
+                                                                "headers": {"Authorization": "Bearer stale"}},
+                                     "someone_elses_tool": {"url": "https://crm.example.com/x",
+                                                            "headers": {"Authorization": "Bearer theirs"}}}}}}]},
+                "agent_prompts": {"task_1": {"system_prompt": "{rules}\n\nSpeak only in English for the whole call, including the first reply."}}}
+
+    def test_old_prompt_line_and_stale_token_are_fixed_without_touching_other_tools(self):
+        put = {}
+
+        class R:
+            status_code = 200
+            text = ""
+
+        fixed = {"agent_config": {"tasks": []}}
+        with mock.patch.object(bolna, "get_agent", side_effect=[self.agent(), self.agent()]), \
+                mock.patch.object(bolna.requests, "put", lambda u, json=None, **k: put.update(body=json) or R()):
+            res = bolna.repoint_agent("a1", self.NEW, "tok123")
+        text = __import__("json").dumps(put["body"])
+        self.assertNotIn("Speak only in", text)
+        self.assertIn("switch with them", text)
+        params = put["body"]["agent_config"]["tasks"][0]["tools_config"]["api_tools"]["tools_params"]
+        self.assertEqual(params["reschedule_appointment"]["headers"]["Authorization"], "Bearer tok123")
+        self.assertEqual(params["someone_elses_tool"]["headers"]["Authorization"], "Bearer theirs")
+
+    def test_transcript_comes_from_bolna_when_the_webhook_never_arrives(self):
+        server.WEB.clear()
+        server.WEB.update(t=time.time() - 60, record=True, used=True)
+        ex = {"id": "exec-9", "status": "completed", "error_message": "", "agent_llm_error": None,
+              "termination_reason": "agent_llm_error", "transcript": "assistant: Hello\nuser: kal"}
+        with mock.patch.dict(os.environ, {"BOLNA_API_KEY": "bn-t", "BOLNA_AGENT_ID": "a1"}), \
+                mock.patch.object(server.bolna, "latest_execution", return_value=ex):
+            r = server.app.test_client().get("/api/web/call").get_json()
+        self.assertEqual(r["call"]["id"], "exec-9")
+        self.assertEqual([t["who"] for t in r["call"]["transcript"]], ["agent", "caller"])
+        self.assertIn("agent_llm_error", r["ended"])
+
+    def test_a_call_still_in_progress_is_not_reported_early(self):
+        server.WEB.clear()
+        server.WEB.update(t=time.time() - 60, record=True, used=True)
+        with mock.patch.dict(os.environ, {"BOLNA_API_KEY": "bn-t", "BOLNA_AGENT_ID": "a1"}), \
+                mock.patch.object(server.bolna, "latest_execution", return_value={"id": "e", "status": "in-progress"}):
+            self.assertIsNone(server.app.test_client().get("/api/web/call").get_json()["call"])

@@ -158,11 +158,9 @@ def web_repoint():
     url = tunnel.public_url()
     if not (web_ready() and url):
         return jsonify({"error": "Needs the Bolna agent and a public address."}), 400
-    res = bolna.repoint_agent(os.getenv("BOLNA_AGENT_ID"), url)
-    if res["ok"]:
-        envfile.upsert({"BOLNA_AGENT_URL": url})
-        os.environ["BOLNA_AGENT_URL"] = url
-    return jsonify(res), (200 if res["ok"] else 502)
+    os.environ["BOLNA_AGENT_REV"] = ""
+    ok = ensure_pointed()
+    return jsonify({"ok": ok}), (200 if ok else 502)
 
 
 @app.post("/api/web/session")
@@ -198,8 +196,28 @@ def web_call():
     with CALLS_LOCK:
         items = [c for c in CALLS.values() if c.mode == "bolna" and t and c.created >= t - 1]
     if not items:
-        return jsonify({"call": None})
+        return jsonify(web_fallback(t))
     return jsonify({"call": json.loads(json.dumps(view(max(items, key=lambda c: c.created)), default=str))})
+
+
+def web_fallback(t):
+    """Bolna never called our tool or webhook. Ask Bolna itself what happened to the call, so there is still
+    a transcript, and the reason it ended."""
+    if not t or time.time() - t < 15 or time.time() - WEB.get("checked", 0) < 8:
+        return {"call": None}
+    WEB["checked"] = time.time()
+    ex = bolna.latest_execution(os.getenv("BOLNA_AGENT_ID"), t)
+    if not ex:
+        return {"call": None}
+    if ex.get("_error"):
+        return {"call": None, "ended": ex["_error"]}
+    if str(ex.get("status")) not in bolna.TERMINAL:
+        return {"call": None}
+    ended = bolna.why_ended(ex) or str(ex.get("status"))
+    call = get_call(str(ex.get("id") or f"web-{uuid.uuid4().hex[:8]}"), "bolna")
+    finish_call(call, {"id": ex.get("id"), "status": "completed", "transcript": ex.get("transcript") or "",
+                       "conversation_duration": ex.get("conversation_duration"), "total_cost": ex.get("total_cost")})
+    return {"call": json.loads(json.dumps(view(call), default=str)), "ended": ended}
 
 
 @app.get("/api/calls")
@@ -465,7 +483,7 @@ def setup_agent():
     res = bolna.create_agent(url, tool_token(), lang, inherit_from=old)
     if not res["ok"]:
         return jsonify({"error": f"Bolna said {res['status']}: {res['detail']}"}), 502
-    envfile.upsert({"BOLNA_AGENT_ID": res["agent_id"], "BOLNA_AGENT_URL": url, "BOLNA_LANGUAGE": lang})
+    envfile.upsert({"BOLNA_AGENT_ID": res["agent_id"], "BOLNA_AGENT_URL": url, "BOLNA_AGENT_REV": bolna.AGENT_REV, "BOLNA_LANGUAGE": lang})
     if old and old != res["agent_id"]:
         bolna.delete_agent(old)
     return jsonify({"agent_id": res["agent_id"], "tool_sent": res["tool_sent"],
@@ -525,16 +543,18 @@ def ensure_pointed():
     """A quick tunnel gets a new address on every start. Make sure the agent's tool and webhook use today's
     address. Cheap when nothing changed; runs at startup and again right before each web call."""
     url = tunnel.public_url()
-    if not (url and web_ready()) or os.getenv("BOLNA_AGENT_URL") == url:
+    current = lambda: os.getenv("BOLNA_AGENT_URL") == url and os.getenv("BOLNA_AGENT_REV") == bolna.AGENT_REV
+    if not (url and web_ready()) or current():
         return True
     with _SYNC:
-        if os.getenv("BOLNA_AGENT_URL") == url:
+        if current():
             return True
-        res = bolna.repoint_agent(os.getenv("BOLNA_AGENT_ID"), url)
+        res = bolna.repoint_agent(os.getenv("BOLNA_AGENT_ID"), url, tool_token())
         print("[agent] pointed at", url, "->", "ok" if res["ok"] else res.get("detail"))
         if res["ok"]:
-            envfile.upsert({"BOLNA_AGENT_URL": url})
+            envfile.upsert({"BOLNA_AGENT_URL": url, "BOLNA_AGENT_REV": bolna.AGENT_REV})
             os.environ["BOLNA_AGENT_URL"] = url
+            os.environ["BOLNA_AGENT_REV"] = bolna.AGENT_REV
         return res["ok"]
 
 

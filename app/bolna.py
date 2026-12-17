@@ -3,6 +3,7 @@ tool attached), place a call, check the key."""
 import json
 import os
 import re
+import time
 
 import requests
 
@@ -11,7 +12,10 @@ from . import i18n
 API = os.environ.get("BOLNA_API_BASE", "https://api.bolna.ai")
 PROMPT = ("{rules}\n\n"
           "(Internal, never say this aloud. Call ID: {call_sid}. Prompt version: {prompt_version}.)")
-PROMPT_LANGUAGE = "\n\nSpeak only in {name} for the whole call, including the first reply."
+PROMPT_LANGUAGE = ("\n\nReply in the language the caller is speaking right now: English, Hindi or Kannada. "
+                   "If the caller switches language, switch with them.")
+OLD_LANGUAGE_LINE = re.compile(r"\n*Speak only in \w+ for the whole call, including the first reply\.")
+AGENT_REV = "2"  # bump when the agent definition changes in a way existing agents need (tool token, prompt line)
 
 
 def _headers():
@@ -184,7 +188,7 @@ def agent_body(public_url, token, language="en", with_tools=True, inherit=None):
                 "task_config": {"call_terminate": 180, "hangup_after_silence": 10},
             }],
         },
-        "agent_prompts": {"task_1": {"system_prompt": PROMPT + PROMPT_LANGUAGE.format(name=i18n.NAMES[i18n.code(language)])}},
+        "agent_prompts": {"task_1": {"system_prompt": PROMPT + PROMPT_LANGUAGE}},
     }
 
 
@@ -213,15 +217,25 @@ TUNNEL_URL = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
 FILLER = "One moment, let me check that."
 
 
-def _rewrite(node, new_url):
-    """Swaps every old quick-tunnel address for the new one, and drops the English-only filler line."""
+def _rewrite(node, new_url, token=None):
+    """Swaps every old quick-tunnel address for the new one, refreshes the tool's token, drops the
+    English-only filler line, and replaces the old 'speak only in X' line in the prompt."""
     if isinstance(node, str):
-        return TUNNEL_URL.sub(new_url, node)
+        s = TUNNEL_URL.sub(new_url, node)
+        if OLD_LANGUAGE_LINE.search(s):
+            s = OLD_LANGUAGE_LINE.sub("", s).rstrip() + PROMPT_LANGUAGE
+        return s
     if isinstance(node, list):
-        return [_rewrite(x, new_url) for x in node]
+        return [_rewrite(x, new_url, token) for x in node]
     if isinstance(node, dict):
-        return {k: _rewrite(v, new_url) for k, v in node.items()
-                if not (k == "pre_call_message" and v == FILLER)}
+        out = {k: _rewrite(v, new_url, token) for k, v in node.items()
+               if not (k == "pre_call_message" and v == FILLER)}
+        if token and isinstance(out.get("url"), str) and out["url"].startswith(new_url):  # our tool, not someone else's
+            if "api_token" in out:
+                out["api_token"] = f"Bearer {token}"
+            if isinstance(out.get("headers"), dict) and "Authorization" in out["headers"]:
+                out["headers"]["Authorization"] = f"Bearer {token}"
+        return out
     return node
 
 
@@ -230,7 +244,7 @@ def agent_addresses(agent_json):
     return sorted(set(TUNNEL_URL.findall(json.dumps(agent_json or {}))))
 
 
-def repoint_agent(agent_id, new_url):
+def repoint_agent(agent_id, new_url, token=None):
     """Points the existing agent's tool and webhook at the current address, in place. Everything else
     (model, voice, ears, languages you added in the dashboard) is sent back as it was read."""
     j = get_agent(agent_id)
@@ -243,9 +257,9 @@ def repoint_agent(agent_id, new_url):
     if not (isinstance(cfg.get("tasks"), list) and isinstance(prompts, dict)):
         return {"ok": False, "detail": "Bolna's agent reply has a shape this page does not know how to send back."}
     stale = [u for u in agent_addresses(j) if u != new_url]
-    if not stale and FILLER not in json.dumps(j):
-        return {"ok": True, "changed": False, "detail": "Already pointing at this address."}
-    body = {"agent_config": _rewrite(cfg, new_url), "agent_prompts": _rewrite(prompts, new_url)}
+    body = {"agent_config": _rewrite(cfg, new_url, token), "agent_prompts": _rewrite(prompts, new_url, token)}
+    if not stale and body == {"agent_config": cfg, "agent_prompts": prompts}:
+        return {"ok": True, "changed": False, "detail": "Already up to date."}
     try:
         r = requests.put(f"{API}/v2/agent/{agent_id}", json=body, headers=_headers(), timeout=30)
     except requests.RequestException as exc:
@@ -257,6 +271,36 @@ def repoint_agent(agent_id, new_url):
         return {"ok": False, "changed": False, "status": r.status_code, "was": stale,
                 "detail": "Bolna accepted the update but the agent still shows the old address."}
     return {"ok": True, "changed": True, "status": r.status_code, "detail": "", "was": stale}
+
+
+TERMINAL = {"completed", "call-disconnected", "failed", "error", "stopped", "canceled", "busy", "no-answer", "balance-low"}
+
+
+def latest_execution(agent_id, since_ts):
+    """The newest call Bolna has for this agent since a moment ago: transcript, status, and why it ended."""
+    import datetime as dt
+    iso = lambda t: dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    try:
+        r = requests.get(f"{API}/v2/agent/{agent_id}/executions", headers=_headers(), timeout=15,
+                         params={"from": iso(since_ts - 120), "to": iso(time.time() + 60), "page_size": 5, "page_number": 1})
+    except requests.RequestException:
+        return None
+    if r.status_code >= 300:
+        return {"_error": f"Bolna said {r.status_code}: {r.text[:200]}"}
+    try:
+        j = r.json()
+    except ValueError:
+        return None
+    rows = j.get("data") if isinstance(j, dict) else j
+    return rows[0] if isinstance(rows, list) and rows else None
+
+
+def why_ended(ex):
+    """Whatever Bolna says about why the call ended (the reason field's name is not fixed in the docs)."""
+    bits = [f"{k}: {v}" for k, v in (ex or {}).items() if ("reason" in k or "terminat" in k) and v]
+    if (ex or {}).get("error_message"):
+        bits.append("error: " + str(ex["error_message"])[:200])
+    return "; ".join(bits)
 
 
 def delete_agent(agent_id):
