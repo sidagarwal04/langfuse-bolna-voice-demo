@@ -14,6 +14,16 @@ def start_call(tracer, call_id, mode):
     return call
 
 
+def greet(call, text):
+    """The agent speaks first, like Bolna's welcome message. No LLM call; it joins the history once."""
+    with call.lock:
+        if call.transcript:
+            return call.transcript[0]["text"]
+        call.transcript.append({"who": "agent", "text": text})
+        call.history.append({"role": "assistant", "content": text})
+    return text
+
+
 def run_turn(tracer, model, call, user_text):
     with call.lock, tracer.call_context(call):
         turn = len([t for t in call.transcript if t["who"] == "caller"]) + 1

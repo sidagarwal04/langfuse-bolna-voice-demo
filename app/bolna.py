@@ -53,6 +53,9 @@ def api_tools(public_url, token):
     return {"tools": [tool], "tools_params": {f["name"]: params}}
 
 
+WELCOME = "Hello! This is Maya from Sunrise Clinic. How can I help you today?"
+
+
 def LLM_PROVIDER():
     """Bolna's own hosted LLM provider. Override with BOLNA_LLM_PROVIDER if your dashboard shows another name."""
     return os.environ.get("BOLNA_LLM_PROVIDER") or "bolna"
@@ -83,7 +86,7 @@ def agent_body(public_url, token, language="en", with_tools=True):
     return {
         "agent_config": {
             "agent_name": "Maya, Sunrise Clinic rescheduler",
-            "agent_welcome_message": "Hello! This is Maya from Sunrise Clinic. How can I help you today?",
+            "agent_welcome_message": WELCOME,
             "webhook_url": f"{public_url}/bolna/webhook",
             "tasks": [{
                 "task_type": "conversation",

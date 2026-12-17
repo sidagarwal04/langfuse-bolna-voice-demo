@@ -102,6 +102,14 @@ def call_start():
     return jsonify({"call_id": call.id, "prompt": {"name": call.prompt_name, "version": call.prompt_version}})
 
 
+@app.post("/api/call/greet")
+def call_greet():
+    call = get_call((request.get_json(force=True))["call_id"], "browser", create=False)
+    if call is None:
+        return jsonify({"error": "unknown call"}), 404
+    return jsonify({"reply": agent.greet(call, bolna.WELCOME)})
+
+
 @app.post("/api/turn")
 def turn():
     body = request.get_json(force=True)

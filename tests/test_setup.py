@@ -120,3 +120,17 @@ class SetupApi(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class Greet(unittest.TestCase):
+    def test_agent_greets_first_once(self):
+        import server
+        c = server.app.test_client()
+        cid = c.post("/api/call/start", json={}).get_json()["call_id"]
+        a = c.post("/api/call/greet", json={"call_id": cid}).get_json()["reply"]
+        b = c.post("/api/call/greet", json={"call_id": cid}).get_json()["reply"]
+        self.assertEqual(a, b)
+        self.assertIn("How can I help", a)
+        call = server.get_call(cid, "browser", create=False)
+        self.assertEqual([t["who"] for t in call.transcript], ["agent"])
+        self.assertEqual(len(call.history), 1)
