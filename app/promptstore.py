@@ -1,8 +1,10 @@
 """Reads the active prompt from Langfuse (label "production") or, with no
 Langfuse keys, from a local switch. Flipping the label changes the next call.
 """
+import datetime as dt
 import os
 
+from . import i18n
 from .config import PROMPT_NAME, now
 from .prompts import FIXED, ORIGINAL
 
@@ -15,7 +17,14 @@ def _compile(template: str) -> str:
     """Fills in the date, and adds the current time so the agent knows what has already passed today.
     The time goes next to the date line, outside the prompt text kept in Langfuse."""
     t = now()
-    clock = f"The time now is {t.strftime('%I:%M %p').lstrip('0')} {t.tzname()}."
+    days = [t.date() + dt.timedelta(days=i) for i in range(1, 9)]
+    # Day names spelled out, so the model need not work out weekdays itself (it gets them wrong).
+    # No YYYY-MM-DD here: the Original prompt must still be free to pass the caller's words.
+    say = lambda d: f"{d.strftime('%A')} {d.day} {d.strftime('%B')} ({i18n.WEEKDAY['hi'][d.weekday()]})"
+    calendar = ", ".join(say(d) for d in days)
+    clock = (f"The time now is {t.strftime('%I:%M %p').lstrip('0')} {t.tzname()}. Tomorrow is {say(days[0])}; "
+             f"the day after tomorrow is {say(days[1])}. The next days are: {calendar}. "
+             f"Always take weekdays from this list.")
     text = template + "\n" + clock if DAY not in template else template.replace(DAY, f"{DAY} {clock}", 1)
     return (text.replace("{{today}}", t.date().isoformat())
             .replace("{{weekday}}", t.strftime("%A")))

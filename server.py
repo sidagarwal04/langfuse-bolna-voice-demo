@@ -109,7 +109,7 @@ def stt():
     return jsonify({"transcript": (j.get("transcript") or "").strip(), "language_code": j.get("language_code")})
 
 
-WEBCALL_SDK = os.getenv("BOLNA_WEBCALL_SDK") or "https://cdn.jsdelivr.net/gh/bolna-ai/web-call@v3.0.0/dist/bolna-web-call.min.js"
+WEBCALL_SDK = os.getenv("BOLNA_WEBCALL_SDK") or "https://cdn.jsdelivr.net/npm/@bolna/web-call@3.2.0/dist/bolna-web-call.min.js"
 WEB_LANGS = {"en", "hi", "kn"}
 
 
@@ -174,6 +174,7 @@ def web_session():
     if not web_ready():
         return jsonify({"error": "Create the Bolna agent first (setup page)."}), 400
     ud = (request.get_json(silent=True) or {}).get("user_data") or {}
+    tunnel.verify()  # a tunnel can die quietly; if it did, a new one starts now and we wait for it below
     deadline = time.time() + 75  # the tunnel's DNS wait plus a fallback tunnel, if it comes to that
     while not tunnel.public_url() and tunnel.status().get("state") == "starting" and time.time() < deadline:
         time.sleep(1)

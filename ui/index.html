@@ -295,7 +295,8 @@ async function webStart() {
   lastCall = null; render();
   try {
     if (!window.BolnaWebCall) await loadSdk((webInfo && webInfo.sdk) || "");
-    wcall = new window.BolnaWebCall({sessionUrl: "/api/web/session"});
+    wcall = new window.BolnaWebCall({sessionUrl: "/api/web/session", transcript: "interim"});
+    wcall.on("transcript", drawLiveTranscript);
     wcall.on("call-start", () => { wActive = true; wWaiting = true; wT = Date.now(); wEnd = 0; $("#wend").disabled = false; wmsg("Connected. Talk to Maya. She speaks first."); });
     wcall.on("call-end", e => { wActive = false; wEnd = Date.now(); if (DEBUG) setTimeout(loadWebInfo, 4000); $("#wend").disabled = true; $("#wstart").disabled = false;
       wmsg("Call ended" + (e && e.reason ? " (" + e.reason + ")" : "") + ". Waiting for Bolna's report of the call..."); });
@@ -311,6 +312,15 @@ async function webStart() {
 }
 
 function webEnd() { try { wcall && wcall.stop(); } catch (e) {} }
+
+function drawLiveTranscript() {  // SDK 3.2+: what the caller and Maya say, while the call runs
+  const lines = (wcall && wcall.getTranscript && wcall.getTranscript()) || [];
+  if (!lines.length || (lastCall && lastCall.status === "completed")) return;
+  $("#d-tx").replaceChildren();
+  lines.forEach(l => { if (l.text) bubble(l.role === "user" ? "caller" : "agent", l.text); });
+  $("#d-tx").dataset.call = "live";
+  renderStatus();
+}
 
 setInterval(async () => {  // follow the web call through our own server: tool requests, then Bolna's webhook
   if (mode !== "web" || !wWaiting) return;
@@ -610,7 +620,7 @@ function renderStatus() {
   $("#d-errors").textContent = lastCall?.errors || 0;
   $("#d-errors").classList.toggle("bad", lastCall?.errors > 0);
   $("#tx-note").textContent = lastCall?.status === "completed" ? "No transcript available."
-    : mode === "web" ? "The transcript will appear after the call." : "Your conversation will appear here.";
+    : mode === "web" ? "The transcript appears here as you talk." : "Your conversation will appear here.";
   renderDuration();
 }
 

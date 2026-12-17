@@ -431,8 +431,12 @@ class PromoteAndBlind(unittest.TestCase):
         fake = dt.datetime(2026, 12, 19, 21, 5, tzinfo=dt.timezone(dt.timedelta(hours=5, minutes=30), "IST"))
         with mock.patch.object(promptstore, "now", return_value=fake):
             text = promptstore._compile("Today is {{today}} ({{weekday}}).\nRules")
-            self.assertEqual(text, "Today is 2026-12-19 (Saturday). The time now is 9:05 PM IST.\nRules")
-            self.assertTrue(promptstore._compile("No date line").endswith("The time now is 9:05 PM IST."))
+            self.assertTrue(text.startswith("Today is 2026-12-19 (Saturday). The time now is 9:05 PM IST. "
+                                            "Tomorrow is Sunday 20 December (रविवार); the day after tomorrow is "
+                                            "Monday 21 December (सोमवार). The next days are: Sunday 20 December (रविवार),"))
+            self.assertTrue(text.endswith("Sunday 27 December (रविवार). Always take weekdays from this list.\nRules"))
+            self.assertNotIn("2026-12-20", text)  # no ISO dates the Original prompt could copy
+            self.assertIn("The time now is 9:05 PM IST.", promptstore._compile("No date line"))
 
     def test_preview_shows_the_fixed_prompt_and_marks_what_changes(self):
         c = server.app.test_client()
@@ -796,6 +800,43 @@ class TunnelDns(unittest.TestCase):
             self.assertTrue(tunnel.resolves("x.trycloudflare.com"))
         with mock.patch.object(tunnel.requests, "get", side_effect=tunnel.requests.ConnectionError()):
             self.assertFalse(tunnel.resolves("x.trycloudflare.com"))
+
+    def test_only_our_own_reply_counts_as_the_tunnel_working(self):
+        from app import tunnel
+
+        class R:
+            def __init__(self, code, j=None): self.status_code, self.j = code, j
+            def json(self):
+                if self.j is None:
+                    raise ValueError("html")
+                return self.j
+
+        with mock.patch.object(tunnel.requests, "get", return_value=R(200)):  # "No tunnel here" page
+            self.assertFalse(tunnel.answers("https://x.lhr.life"))
+        with mock.patch.object(tunnel.requests, "get", return_value=R(200, {"ok": True})):
+            self.assertTrue(tunnel.answers("https://x.lhr.life"))
+
+    def test_a_dead_tunnel_is_replaced_before_a_call(self):
+        from app import tunnel
+        saved = dict(tunnel._state)
+        try:
+            tunnel._state.update(state="ready", url="https://dead.lhr.life")
+            with mock.patch.object(tunnel, "answers", return_value=False), mock.patch.object(tunnel, "_proc", None):
+                self.assertFalse(tunnel.verify())
+            self.assertIsNone(tunnel._state["url"])
+            self.assertEqual(tunnel._state["state"], "starting")
+        finally:
+            tunnel._state.clear()
+            tunnel._state.update(saved)
+
+    def test_a_named_tunnel_comes_first_and_uses_its_fixed_hostname(self):
+        from app import tunnel
+        with mock.patch.dict(os.environ, {"CF_TUNNEL": "voice-demo", "CF_HOSTNAME": "voice.example.org", "TUNNEL": ""}):
+            self.assertEqual(tunnel._order()[0], "named")
+            self.assertEqual(tunnel.parse_url("INF Registered tunnel connection connIndex=0", "named"),
+                             "https://voice.example.org")
+        with mock.patch.dict(os.environ, {"CF_TUNNEL": "", "CF_HOSTNAME": "", "TUNNEL": ""}):
+            self.assertNotIn("named", tunnel._order())
 
     def test_both_tunnel_addresses_are_read(self):
         from app import tunnel
