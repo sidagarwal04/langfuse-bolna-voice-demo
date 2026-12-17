@@ -69,8 +69,33 @@ def state():
         "prompt": promptstore.describe(tracer),
         "langfuse": tracer.enabled,
         "model": model.name,
+        "stt": have("SARVAM_API_KEY"),
         "today": today().strftime("%A, %d %B %Y"),
     })
+
+
+SARVAM_STT = "https://api.sarvam.ai/speech-to-text"
+
+
+@app.post("/api/stt")
+def stt():
+    """Browser audio to text, with the language detected. Sarvam covers Kannada, Hindi and English."""
+    if not have("SARVAM_API_KEY"):
+        return jsonify({"error": "No Sarvam key saved (setup page, step 1)."}), 400
+    f = request.files.get("audio")
+    if not f:
+        return jsonify({"error": "No audio received."}), 400
+    try:
+        r = requests.post(SARVAM_STT, headers={"api-subscription-key": os.environ["SARVAM_API_KEY"]},
+                          files={"file": ("speech.wav", f.read(), "audio/wav")},
+                          data={"model": os.getenv("SARVAM_STT_MODEL", "saarika:v2.5"), "language_code": "unknown"},
+                          timeout=30)
+    except requests.RequestException as exc:
+        return jsonify({"error": f"Could not reach Sarvam: {type(exc).__name__}"}), 502
+    if r.status_code >= 300:
+        return jsonify({"error": f"Sarvam said {r.status_code}: {r.text[:200]}"}), 502
+    j = r.json()
+    return jsonify({"transcript": (j.get("transcript") or "").strip(), "language_code": j.get("language_code")})
 
 
 @app.get("/api/calls")
@@ -89,6 +114,11 @@ def call_detail(call_id):
     return jsonify(json.loads(json.dumps(view(call), default=str)))
 
 
+@app.get("/api/prompt/preview")
+def prompt_preview():
+    return jsonify(promptstore.preview(tracer, request.args.get("to", "fixed")))
+
+
 @app.post("/api/prompt/promote")
 def promote():
     to = (request.get_json(silent=True) or {}).get("to", "fixed")
@@ -100,7 +130,9 @@ def promote():
 
 @app.post("/api/call/start")
 def call_start():
+    body = request.get_json(silent=True) or {}
     call = get_call(f"browser-{uuid.uuid4().hex[:8]}", "browser")
+    call.record = bool(body.get("langfuse", True))  # the page's Langfuse switch, applied to this call only
     return jsonify({"call_id": call.id, "prompt": {"name": call.prompt_name, "version": call.prompt_version}})
 
 
@@ -111,7 +143,8 @@ def call_greet():
         return jsonify({"error": "unknown call"}), 404
     lang = (request.get_json(force=True)).get("lang")
     call.language = "en" if lang == "auto" else i18n.code(lang)
-    text = i18n.AUTO_WELCOME if lang == "auto" else i18n.say(call.language, "welcome")
+    text = (i18n.AUTO_WELCOME_3 if have("SARVAM_API_KEY") else i18n.AUTO_WELCOME) if lang == "auto" \
+        else i18n.say(call.language, "welcome")
     return jsonify({"reply": agent.greet(call, text)})
 
 
@@ -238,7 +271,7 @@ def tool_token():
 def setup_status():
     return jsonify({
         "keys": {"langfuse": have("LANGFUSE_PUBLIC_KEY") and have("LANGFUSE_SECRET_KEY"),
-                 "openai": have("OPENAI_API_KEY"), "bolna": have("BOLNA_API_KEY")},
+                 "openai": have("OPENAI_API_KEY"), "sarvam": have("SARVAM_API_KEY"), "bolna": have("BOLNA_API_KEY")},
         "host": os.getenv("LANGFUSE_HOST") or REGIONS["eu"],
         "langfuse_live": tracer.enabled,
         "tunnel": tunnel.status() | {"public_url": tunnel.public_url()},
@@ -259,6 +292,8 @@ def setup_keys():
                         "LANGFUSE_HOST": host, "LANGFUSE_BASE_URL": host})
     if d.get("openai"):
         updates["OPENAI_API_KEY"] = d["openai"]
+    if d.get("sarvam"):
+        updates["SARVAM_API_KEY"] = d["sarvam"]
     if d.get("bolna"):
         updates["BOLNA_API_KEY"] = d["bolna"]
     try:
@@ -276,6 +311,7 @@ def setup_keys():
     if have("BOLNA_API_KEY"):
         checks["bolna"] = bolna.check_key()
     checks["openai"] = "saved" if have("OPENAI_API_KEY") else "not set (the simulated model is used)"
+    checks["sarvam"] = "saved" if have("SARVAM_API_KEY") else "not set (Auto listens for Hindi and English only)"
     return jsonify({"checks": checks})
 
 

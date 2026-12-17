@@ -32,6 +32,7 @@ class Call:
         self.created = time.time()
         self.finished = None
         self.bolna = {}
+        self.record = True  # False = this call is not sent to Langfuse (the "not connected" demo)
         self.lock = threading.RLock()
 
     def errors(self):
@@ -49,7 +50,7 @@ class Call:
             "duration": int((self.finished or time.time()) - self.created),
             "transcript": self.transcript, "bookings": self.bookings,
             "scores": self.scores, "trace": self.roots, "trace_url": trace_url,
-            "trace_id": self.trace_id, "bolna": self.bolna,
+            "trace_id": self.trace_id, "bolna": self.bolna, "blind": not self.record,
         }
 
 
@@ -88,7 +89,7 @@ class Tracer:
             return hashlib.sha256(seed.encode()).hexdigest()[:32]
 
     def trace_url(self, call):
-        if not self.lf:
+        if not self.lf or not call.record:
             return None
         try:
             return self.lf.get_trace_url(trace_id=call.trace_id)
@@ -97,7 +98,7 @@ class Tracer:
 
     @contextmanager
     def call_context(self, call):
-        if not self.lf:
+        if not self.lf or not call.record:
             yield
             return
         from langfuse import propagate_attributes
@@ -121,7 +122,7 @@ class Tracer:
         (call.stack[-1]["children"] if call.stack else call.roots).append(ev)
         call.stack.append(ev)
         cm = nullcontext(None)
-        if self.lf:
+        if self.lf and call.record:
             extra = {"trace_context": {"trace_id": call.trace_id}} if is_root else {}
             cm = self.lf.start_as_current_observation(name=name, as_type=as_type, **extra, **kw)
         try:
@@ -140,7 +141,7 @@ class Tracer:
 
     def score(self, call, name, value, comment=""):
         call.scores.append({"name": name, "value": value, "comment": comment})
-        if self.lf:
+        if self.lf and call.record:
             self.lf.create_score(trace_id=call.trace_id, name=name, value=float(value),
                                  data_type="NUMERIC", comment=comment or None)
 

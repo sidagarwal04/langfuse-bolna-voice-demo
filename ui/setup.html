@@ -51,7 +51,7 @@ details summary{cursor:pointer;color:var(--yellow);font-weight:600;font-size:14p
 
   <section class="step" id="s1">
     <h2><span class="num">1</span>Your keys <span class="status" id="st1"></span></h2>
-    <p class="mute">Saved to a local <code>.env</code> file on this laptop and never sent anywhere except Langfuse and Bolna (and OpenAI, only if you add that optional key). Leave a box empty to keep what is saved.</p>
+    <p class="mute">Saved to a local <code>.env</code> file on this laptop and never sent anywhere except Langfuse and Bolna (and OpenAI or Sarvam, only if you add those optional keys). Leave a box empty to keep what is saved.</p>
     <div class="grid">
       <label>Langfuse region
         <select id="region"><option value="eu">EU (cloud.langfuse.com)</option><option value="us">US (us.cloud.langfuse.com)</option><option value="custom">Self hosted</option></select></label>
@@ -60,9 +60,12 @@ details summary{cursor:pointer;color:var(--yellow);font-weight:600;font-size:14p
       <label>Langfuse secret key<input id="lfsec" type="password" placeholder="sk-lf-..." autocomplete="off"></label>
       <label>Bolna API key<input id="bolna" type="password" placeholder="bn-..." autocomplete="off"></label>
     </div>
-    <details><summary>Optional: a model key for the browser mic demo only</summary>
-      <p class="mute" style="margin:8px 0">Phone calls run on Bolna's own model and never use this. Leave it empty and the browser demo uses a built-in stand-in.</p>
-      <label>OpenAI API key<input id="openai" type="password" placeholder="sk-..." autocomplete="off"></label>
+    <details><summary>Optional keys for the browser mic demo only</summary>
+      <p class="mute" style="margin:8px 0">Phone calls run entirely on Bolna and never use these.</p>
+      <div class="grid">
+        <label>Sarvam API key (lets Auto detect Hindi, Kannada and English by voice)<input id="sarvam" type="password" placeholder="saved (leave empty to keep)" autocomplete="off"></label>
+        <label>OpenAI API key (a live model for the browser agent; empty uses a built-in stand-in)<input id="openai" type="password" placeholder="sk-..." autocomplete="off"></label>
+      </div>
     </details>
     <div class="row"><button id="save">Save and check</button><span class="msg" id="m1"></span></div>
   </section>
@@ -128,6 +131,7 @@ async function refresh() {
   $("#lfpub").placeholder = k.langfuse ? "saved (leave empty to keep)" : "pk-lf-...";
   $("#lfsec").placeholder = k.langfuse ? "saved (leave empty to keep)" : "sk-lf-...";
   $("#bolna").placeholder = k.bolna ? "saved (leave empty to keep)" : "bn-...";
+  $("#sarvam").placeholder = k.sarvam ? "saved (leave empty to keep)" : "sarvam key";
   $("#openai").placeholder = k.openai ? "saved (leave empty to keep)" : "sk-...";
   const t = s.tunnel;
   $("#install").hidden = t.state !== "missing";
@@ -156,14 +160,15 @@ async function refresh() {
 $("#save").onclick = async () => {
   $("#m1").textContent = "Checking..."; $("#m1").className = "msg";
   const r = await post("/api/setup/keys", {region: $("#region").value, custom_host: $("#custom").value,
-    langfuse_public: $("#lfpub").value, langfuse_secret: $("#lfsec").value, bolna: $("#bolna").value, openai: $("#openai").value});
+    langfuse_public: $("#lfpub").value, langfuse_secret: $("#lfsec").value, bolna: $("#bolna").value, openai: $("#openai").value, sarvam: $("#sarvam").value});
   if (!r.ok) { $("#m1").textContent = r.error; $("#m1").className = "msg bad"; return; }
   const c = r.checks, parts = [];
   if (c.langfuse) parts.push("Langfuse: " + c.langfuse);
   if (c.bolna) parts.push("Bolna: " + c.bolna + (c.bolna === "unverified" ? " (saved, could not confirm)" : ""));
   parts.push("OpenAI: " + c.openai);
+  parts.push("Sarvam: " + c.sarvam);
   $("#m1").textContent = parts.join("   "); $("#m1").className = "msg" + (parts.join().match(/rejected/) ? " bad" : "");
-  ["#lfpub", "#lfsec", "#bolna", "#openai"].forEach(i => $(i).value = "");
+  ["#lfpub", "#lfsec", "#bolna", "#openai", "#sarvam"].forEach(i => $(i).value = "");
   refresh();
 };
 $("#prompts").onclick = async () => {

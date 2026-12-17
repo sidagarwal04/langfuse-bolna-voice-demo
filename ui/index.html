@@ -63,6 +63,19 @@ a{color:var(--yellow)}
 #promptdlg h3{margin:0;font-size:16px;line-height:1.4;color:var(--text)}
 #promptdlg pre{margin:0;white-space:pre-wrap;font-size:14px;line-height:1.55;background:#0d0b05;border:1px solid var(--line);border-radius:6px;padding:14px 16px;color:var(--text)}
 #promptdlg .pd-hint{margin:12px 0 0;color:var(--mute);font-size:12px}
+#promotedlg{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:20px 24px;width:min(720px,92vw)}
+#promotedlg::backdrop{background:rgba(0,0,0,.65)}
+#promotedlg h3{margin:0 0 6px;font-size:16px;line-height:1.4}
+#promotedlg .pm-sub{margin:0 0 12px;color:var(--soft);font-size:14px}
+#pm-text{background:#0d0b05;border:1px solid var(--line);border-radius:6px;padding:12px 0;font-size:14px;line-height:1.55;max-height:50vh;overflow:auto}
+#pm-text div{white-space:pre-wrap;padding:0 16px;border-left:3px solid transparent;min-height:1.55em}
+#pm-text div.new{border-left-color:var(--yellow);background:rgba(251,255,86,.10)}
+#promotedlg .pm-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
+#p-lf-pill.can{cursor:pointer}
+#p-lf-pill.off{border-color:var(--warn)}
+#p-lf-pill.off b{color:var(--warn)}
+.blind{border:1px dashed var(--warn);border-radius:6px;padding:16px;color:var(--soft);font-size:15px;line-height:1.5}
+.blind b{color:var(--warn)}
 </style>
 </head>
 <body>
@@ -70,7 +83,7 @@ a{color:var(--yellow)}
   <h1><span>Rescheduler</span> voice agent</h1>
   <span class="pill" id="p-btn" role="button" tabindex="0" title="Show the prompt text" style="cursor:pointer">Prompt <b id="p-name">...</b> (view)</span>
   <span class="pill">Model <b id="p-model">...</b></span>
-  <span class="pill">Langfuse <b id="p-lf">...</b></span>
+  <span class="pill" id="p-lf-pill">Langfuse <b id="p-lf">...</b></span>
   <span class="pill" id="p-today"></span>
   <button class="ghost" id="promote">Promote Fixed prompt</button>
 </header>
@@ -78,6 +91,13 @@ a{color:var(--yellow)}
   <div class="pd-head"><h3 id="pd-title"></h3><button class="ghost" id="pd-close" aria-label="Close">Close</button></div>
   <pre id="pd-text"></pre>
   <p class="pd-hint">Press Esc or click outside to close.</p>
+</dialog>
+
+<dialog id="promotedlg" aria-labelledby="pm-title">
+  <h3 id="pm-title"></h3>
+  <p class="pm-sub" id="pm-sub"></p>
+  <div id="pm-text"></div>
+  <div class="pm-actions"><button class="ghost" id="pm-cancel">Cancel</button><button id="pm-ok">Promote</button></div>
 </dialog>
 
 <main>
@@ -118,7 +138,8 @@ a{color:var(--yellow)}
       <label class="pill"><input type="checkbox" id="follow"> Follow real Bolna calls</label></div>
     <div class="dark" id="lf-dark">Lights off.<br>Click Open the trace to see what Langfuse recorded.</div>
     <div id="lf-body" hidden>
-      <div class="links"><span id="lf-id"></span><a id="lf-link" target="_blank" rel="noopener" hidden>Open in Langfuse</a></div>
+      <div class="blind" id="lf-blind" hidden><b>No trace.</b> Langfuse was not connected for this call, so nothing was recorded.<br><span id="lf-blind-why"></span><br><br>Click the Langfuse pill at the top to connect it, then place the call again.</div>
+      <div class="links" id="lf-links"><span id="lf-id"></span><a id="lf-link" target="_blank" rel="noopener" hidden>Open in Langfuse</a></div>
       <div class="scores" id="lf-scores"></div>
       <ul class="tree root" id="lf-tree"></ul>
     </div>
@@ -135,7 +156,7 @@ async function api(path, body) {
   return r.json();
 }
 
-let callId = null, micOn = false, speaking = false, busy = false, lastCall = null, lightsOn = false, rec = null;
+let lfOn = null, lfKeys = false, callId = null, micOn = false, speaking = false, busy = false, lastCall = null, lightsOn = false, rec = null;
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 async function loadState() {
@@ -144,10 +165,26 @@ async function loadState() {
   $("#pd-text").textContent = s.prompt.text || "";
   $("#pd-title").textContent = "Prompt " + s.prompt.name + " (version " + s.prompt.version + "): what Maya is told at the start of every call";
   $("#p-model").textContent = s.model;
-  $("#p-lf").textContent = s.langfuse ? "connected" : "off (local view)";
+  lfKeys = !!s.langfuse;
+  if (lfOn === null) lfOn = !lfKeys || s.prompt.name !== "Original" || /[?&]langfuse=on/.test(location.search);
+  renderLfPill();
   $("#p-today").textContent = s.today;
+  sttOn = !!s.stt;
+  if (sttOn) {
+    $("#lang").querySelector('option[value="auto"]').textContent = "Auto: Hindi, Kannada or English";
+    $("#langnote").textContent = "One setting for both sides. Auto detects Hindi, Kannada or English from your voice (Sarvam) and Maya answers in the language you spoke.";
+  }
   $("#promote").textContent = s.prompt.name === "Fixed" ? "Back to Original prompt" : "Promote Fixed prompt";
   $("#promote").dataset.to = s.prompt.name === "Fixed" ? "original" : "fixed";
+}
+
+function renderLfPill() {
+  const pill = $("#p-lf-pill");
+  $("#p-lf").textContent = !lfKeys ? "off (local view)" : lfOn ? "connected" : "not connected";
+  pill.classList.toggle("off", lfKeys && !lfOn);
+  pill.classList.toggle("can", lfKeys);
+  pill.title = lfKeys ? "Click to " + (lfOn ? "disconnect" : "connect") + " Langfuse. Applies to the next call." : "Add Langfuse keys on the setup page";
+  if (lfKeys) { pill.setAttribute("role", "button"); pill.tabIndex = 0; }
 }
 
 function bubble(who, text) {
@@ -165,7 +202,7 @@ function setActive(on) {
 }
 
 async function startCall() {
-  const r = await api("/api/call/start", {});
+  const r = await api("/api/call/start", {langfuse: lfOn});
   callId = r.call_id; greeted = false;
   $("#chat").innerHTML = "";
   setActive(true);
@@ -210,6 +247,7 @@ let curLang = "en-IN";
 function turnLang(text) {  // Auto: Devanagari means Hindi, Kannada script means Kannada, anything else English
   const v = $("#lang").value;
   if (v !== "auto") return v;
+  if (heardLang) { const h = heardLang; heardLang = null; return h; }
   return /[\u0900-\u097F]/.test(text) ? "hi-IN" : /[\u0C80-\u0CFF]/.test(text) ? "kn-IN" : "en-IN";
 }
 const FEMALE = /female|woman|samantha|karen|moira|tessa|veena|lekha|soumya|heera|swara|neerja|sapna|kalpana|zira|susan|victoria|fiona|serena|allison|ava|nicky|google (हिन्दी|hindi)/i;
@@ -250,7 +288,76 @@ function liveBubble(text) {
   d.lastChild.textContent = text; $("#chat").scrollTop = 1e9;
 }
 
+let sttOn = false, heardLang = null, srv = null;
+const langFromCode = c => (c || "").startsWith("hi") ? "hi-IN" : (c || "").startsWith("kn") ? "kn-IN" : "en-IN";
+function encodeWav(f32, rate) {
+  const buf = new ArrayBuffer(44 + f32.length * 2), v = new DataView(buf);
+  const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); v.setUint32(4, 36 + f32.length * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, f32.length * 2, true);
+  for (let i = 0; i < f32.length; i++) { const x = Math.max(-1, Math.min(1, f32[i])); v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7FFF, true); }
+  return new Blob([buf], {type: "audio/wav"});
+}
+async function toWav(blob) {  // any browser recording -> 16 kHz mono WAV
+  const ac = new (window.AudioContext || window.webkitAudioContext)();
+  const dec = await ac.decodeAudioData(await blob.arrayBuffer()); ac.close();
+  const off = new OfflineAudioContext(1, Math.max(1, Math.ceil(dec.duration * 16000)), 16000);
+  const s = off.createBufferSource(); s.buffer = dec; s.connect(off.destination); s.start();
+  return encodeWav((await off.startRendering()).getChannelData(0), 16000);
+}
+async function transcribe(blob) {
+  busy = true; $("#hint").textContent = "Transcribing...";
+  let r;
+  try {
+    const fd = new FormData(); fd.append("audio", await toWav(blob), "speech.wav");
+    r = await (await fetch("/api/stt", {method: "POST", body: fd})).json();
+  } catch (e) { r = {error: e.message}; }
+  busy = false;
+  if (!micOn || !callId) return;
+  if (r.error) { $("#hint").textContent = "Speech service: " + r.error; setTimeout(() => micOn && callId && startRec(), 1500); return; }
+  const text = (r.transcript || "").trim();
+  if (!text) return startRec();
+  heardLang = langFromCode(r.language_code);
+  sendTurn(text);
+}
+async function startServerRec() {  // Auto with a Sarvam key: record, stop on silence, let the server detect the language
+  if (srv || speaking || busy || !micOn || !callId) return;
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true}}); }
+  catch (e) { $("#hint").textContent = "Mic blocked: " + e.message; return; }
+  if (!micOn || !callId || speaking || busy || srv) { stream.getTracks().forEach(t => t.stop()); return; }
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const an = ctx.createAnalyser(); an.fftSize = 1024; ctx.createMediaStreamSource(stream).connect(an);
+  const buf = new Float32Array(an.fftSize), chunks = [], mr = new MediaRecorder(stream);
+  mr.ondataavailable = e => e.data.size && chunks.push(e.data);
+  let phase = "calibrate", t0 = Date.now(), floor = 0, nfl = 0, thr = 0.02, speechAt = 0, lastLoud = 0, finished = false, iv = null;
+  const me = { stop() { finished = true; try { mr.onstop = null; mr.stop(); } catch (e) {} cleanup(); } };
+  function cleanup() { clearInterval(iv); stream.getTracks().forEach(t => t.stop()); ctx.close().catch(() => {}); if (srv === me) srv = null; }
+  srv = me; mr.start(250); $("#hint").textContent = "Listening...";
+  const finish = send => {
+    if (finished) return; finished = true; clearInterval(iv);
+    mr.onstop = async () => {
+      const blob = new Blob(chunks, {type: mr.mimeType}); cleanup();
+      if (!micOn || !callId) return;
+      if (!send) return startRec();
+      await transcribe(blob);
+    };
+    try { mr.stop(); } catch (e) { cleanup(); }
+  };
+  iv = setInterval(() => {
+    an.getFloatTimeDomainData(buf);
+    let sum = 0; for (const x of buf) sum += x * x;
+    const rms = Math.sqrt(sum / buf.length), now = Date.now();
+    if (phase === "calibrate") { floor += rms; nfl++; if (now - t0 > 400) { thr = Math.min(0.06, Math.max(0.02, (floor / nfl) * 3)); phase = "idle"; } return; }  // threshold capped, so speaking early cannot hide speech
+    if (rms > thr) { lastLoud = now; if (phase === "idle") { phase = "speaking"; speechAt = now; $("#hint").textContent = "Hearing you..."; } }
+    if (phase === "speaking" && (now - lastLoud > 1200 || now - speechAt > 25000)) finish(lastLoud - speechAt > 400);
+    else if (phase === "idle" && now - t0 > 12000) finish(false);  // quiet for a while: start a fresh window
+  }, 50);
+}
+
 function startRec() {
+  if ($("#lang").value === "auto" && sttOn) return startServerRec();
   if (!SR || speaking || busy) return;
   stopRec();
   // Browsers differ: some send growing partial results even when asked not to.
@@ -276,6 +383,7 @@ function startRec() {
   try { rec.start(); $("#hint").textContent = "Listening..."; } catch (e) {}
 }
 function stopRec() {
+  if (srv) srv.stop();
   if ($("#hint").textContent === "Listening...") $("#hint").textContent = "";
   if (rec) { rec.onend = null; try { rec.stop(); } catch (e) {} rec = null; } }
 
@@ -329,6 +437,14 @@ function renderTrace() {
   $("#lights").textContent = lightsOn ? "Turn the lights off" : "Open the trace";
   const c = lastCall;
   if (!lightsOn || !c) return;
+  const blind = !!c.blind;
+  $("#lf-blind").hidden = !blind;
+  const bk = c.bookings[c.bookings.length - 1];
+  $("#lf-blind-why").textContent = bk
+    ? "The agent said the booking was confirmed for " + bk.booked_pretty + ". The voice platform shows " + c.errors + " errors. Nobody can tell whether that was the date the caller meant."
+    : "No spans, no tool inputs, no scores. The voice platform only shows the status and an error count of " + c.errors + ".";
+  for (const id of ["#lf-links", "#lf-scores", "#lf-tree"]) $(id).hidden = blind;
+  if (blind) return;
   $("#lf-id").textContent = "trace " + c.trace_id.slice(0, 12) + " | session " + c.id + " | prompt " + c.prompt.name;
   const a = $("#lf-link"); a.hidden = !c.trace_url; if (c.trace_url) a.href = c.trace_url;
   $("#lf-scores").innerHTML = c.scores.map(s => `<span class="chip ${s.value ? "" : "bad"}">${esc(s.name)}: ${s.value}</span>`).join("") || '<span class="legend">No scores yet.</span>';
@@ -341,7 +457,7 @@ $("#send").onclick = () => { sendTurn($("#typed").value); $("#typed").value = ""
 $("#typed").onkeydown = e => { if (e.key === "Enter") $("#send").click(); };
 $("#lang").onchange = () => { if (micOn && callId) { stopRec(); startRec(); } };
 $("#mic").onclick = () => {
-  if (!SR) { $("#hint").textContent = "No speech input in this browser. Type instead."; return; }
+  if (!SR && !sttOn) { $("#hint").textContent = "No speech input in this browser. Type instead."; return; }
   micOn = !micOn; $("#mic").textContent = micOn ? "Mic on" : "Mic off"; $("#mic").classList.toggle("on", micOn);
   if (!micOn) { stopRec(); liveBubble(""); $("#hint").textContent = ""; return; }
   greetFirst();
@@ -351,7 +467,22 @@ $("#p-btn").onclick = () => $("#promptdlg").showModal();
 $("#pd-close").onclick = () => $("#promptdlg").close();
 $("#promptdlg").addEventListener("click", e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 $("#lights").onclick = () => { lightsOn = !lightsOn; renderTrace(); };
-$("#promote").onclick = async () => { await api("/api/prompt/promote", {to: $("#promote").dataset.to}); loadState(); };
+$("#p-lf-pill").onclick = () => { if (!lfKeys) return; lfOn = !lfOn; renderLfPill(); };
+$("#p-lf-pill").onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#p-lf-pill").click(); } };
+let promoteTo = null;
+$("#promote").onclick = async () => {
+  promoteTo = $("#promote").dataset.to;
+  const p = await api("/api/prompt/preview?to=" + promoteTo);
+  const fixed = promoteTo === "fixed";
+  $("#pm-title").textContent = fixed ? "Promote the Fixed prompt?" : "Go back to the Original prompt?";
+  $("#pm-sub").textContent = "Maya is told this at the start of the next call. Highlighted lines are new compared with the " + p.active + " prompt.";
+  $("#pm-text").innerHTML = p.lines.map(l => `<div class="${l.new ? "new" : ""}">${esc(l.text) || "&nbsp;"}</div>`).join("");
+  $("#pm-ok").textContent = fixed ? "Promote Fixed prompt" : "Back to Original";
+  $("#promotedlg").showModal();
+};
+$("#pm-cancel").onclick = () => $("#promotedlg").close();
+$("#promotedlg").addEventListener("click", e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+$("#pm-ok").onclick = async () => { $("#promotedlg").close(); await api("/api/prompt/promote", {to: promoteTo}); loadState(); };
 
 setInterval(async () => {  // follow real Bolna calls
   if (!$("#follow").checked) return;

@@ -66,3 +66,19 @@ def promote(tracer, to: str):
 def describe(tracer):
     text, name, version, _ = active(tracer)
     return {"name": name, "version": version, "text": text}
+
+
+def preview(tracer, to: str):
+    """The prompt a promote would activate, with the lines that differ from the active one."""
+    to = "Fixed" if to.lower() == "fixed" else "Original"
+    text = _compile(FIXED if to == "Fixed" else ORIGINAL)
+    if tracer.enabled:
+        try:
+            text = _compile(tracer.lf.get_prompt(PROMPT_NAME, version=LOCAL_VERSIONS[to], cache_ttl_seconds=0).prompt)
+        except Exception:
+            pass  # not in Langfuse yet: the local copy is what setup would push
+    now = describe(tracer)
+    current = {ln.strip() for ln in now["text"].splitlines()}
+    lines = [{"text": ln, "new": bool(ln.strip()) and ln.strip() not in current} for ln in text.splitlines()]
+    return {"name": to, "version": LOCAL_VERSIONS[to], "text": text, "lines": lines,
+            "active": now["name"]}

@@ -336,3 +336,80 @@ class Dashboard(unittest.TestCase):
         os.environ["BOLNA_LLM_MODEL"] = "forced"
         tc = bolna.agent_body("https://x", "t", inherit=bolna.dashboard_settings(self.DASH))["agent_config"]["tasks"][0]["tools_config"]
         self.assertEqual(tc["llm_agent"]["llm_config"]["model"], "forced")
+
+
+class SarvamStt(unittest.TestCase):
+    def setUp(self):
+        import os
+        self.key = os.environ.pop("SARVAM_API_KEY", None)
+
+    def tearDown(self):
+        import os
+        os.environ.pop("SARVAM_API_KEY", None)
+        if self.key: os.environ["SARVAM_API_KEY"] = self.key
+
+    def test_needs_a_key_and_audio(self):
+        import io, os, server
+        c = server.app.test_client()
+        self.assertEqual(c.post("/api/stt", data={}).status_code, 400)
+        os.environ["SARVAM_API_KEY"] = "sk-test"
+        self.assertEqual(c.post("/api/stt", data={}).status_code, 400)
+
+    def test_sends_audio_to_sarvam_with_auto_detect_and_returns_language(self):
+        import io, os, server
+        from unittest import mock
+        os.environ["SARVAM_API_KEY"] = "sk-test"
+        class R:
+            status_code = 200
+            def json(s): return {"transcript": "ನಾಳೆ ಬೇಕು", "language_code": "kn-IN"}
+        with mock.patch("server.requests.post", return_value=R()) as post:
+            r = server.app.test_client().post("/api/stt", data={"audio": (io.BytesIO(b"RIFFxxxx"), "speech.wav")},
+                                              content_type="multipart/form-data").get_json()
+        self.assertEqual(r, {"transcript": "ನಾಳೆ ಬೇಕು", "language_code": "kn-IN"})
+        kw = post.call_args.kwargs
+        self.assertEqual(kw["data"]["language_code"], "unknown")
+        self.assertEqual(kw["headers"]["api-subscription-key"], "sk-test")
+        self.assertEqual(post.call_args.args[0], "https://api.sarvam.ai/speech-to-text")
+
+    def test_sarvam_errors_come_back_readable(self):
+        import io, os, server
+        from unittest import mock
+        os.environ["SARVAM_API_KEY"] = "sk-test"
+        class R:
+            status_code = 403; text = "invalid key"
+        with mock.patch("server.requests.post", return_value=R()):
+            res = server.app.test_client().post("/api/stt", data={"audio": (io.BytesIO(b"x"), "s.wav")},
+                                                content_type="multipart/form-data")
+        self.assertEqual(res.status_code, 502)
+        self.assertIn("403", res.get_json()["error"])
+
+    def test_auto_greeting_adds_kannada_only_with_a_sarvam_key(self):
+        import os, server
+        c = server.app.test_client()
+        os.environ["SARVAM_API_KEY"] = "sk-test"
+        cid = c.post("/api/call/start", json={}).get_json()["call_id"]
+        g = c.post("/api/call/greet", json={"call_id": cid, "lang": "auto"}).get_json()["reply"]
+        self.assertIn("ನಮಸ್ಕಾರ", g)
+
+
+class PromoteAndBlind(unittest.TestCase):
+    def test_preview_shows_the_fixed_prompt_and_marks_what_changes(self):
+        c = server.app.test_client()
+        p = c.get("/api/prompt/preview?to=fixed").get_json()
+        self.assertEqual(p["name"], "Fixed")
+        self.assertTrue(p["text"].strip())
+        self.assertTrue(any(l["new"] for l in p["lines"]), "Fixed must differ from Original")
+        same = c.get("/api/prompt/preview?to=" + p["active"].lower()).get_json()
+        self.assertFalse(any(l["new"] for l in same["lines"]))
+
+    def test_a_call_with_langfuse_off_is_flagged_blind_and_has_no_link(self):
+        c = server.app.test_client()
+        off = c.post("/api/call/start", json={"langfuse": False}).get_json()["call_id"]
+        on = c.post("/api/call/start", json={"langfuse": True}).get_json()["call_id"]
+        self.assertTrue(c.get(f"/api/call/{off}").get_json()["blind"])
+        self.assertFalse(c.get(f"/api/call/{on}").get_json()["blind"])
+        self.assertTrue(server.get_call(on, "browser", create=False).record)
+
+    def test_state_reports_whether_langfuse_keys_exist(self):
+        s = server.app.test_client().get("/api/state").get_json()
+        self.assertIn("langfuse", s)
