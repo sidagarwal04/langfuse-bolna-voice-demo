@@ -29,14 +29,17 @@ PHRASE = re.compile(r"(?:\bto|\bfor|\bon)\s+(.+?)[\s\.\?!]*$", re.I)
 
 
 class OpenAIModel:
-    name = MODEL
+    """Any OpenAI-compatible chat endpoint. Defaults to OpenAI. To use an open model such as
+    Gemma, set LLM_BASE_URL, LLM_API_KEY and LLM_MODEL (they win over the OPENAI_* names)."""
 
     def __init__(self):
         from openai import OpenAI
-        self.client = OpenAI()
+        self.name = os.getenv("LLM_MODEL") or MODEL
+        self.client = OpenAI(api_key=os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY"),
+                             base_url=os.getenv("LLM_BASE_URL") or None)
 
     def chat(self, messages):
-        r = self.client.chat.completions.create(model=MODEL, messages=messages, tools=TOOLS,
+        r = self.client.chat.completions.create(model=self.name, messages=messages, tools=TOOLS,
                                                 temperature=0.2, max_tokens=150)
         m = r.choices[0].message
         calls = [{"id": c.id, "name": c.function.name, "args": json.loads(c.function.arguments or "{}")}
@@ -103,7 +106,27 @@ class SimulatedModel:
                 "tool_calls": [], "usage": None}
 
 
+class ResilientModel:
+    """Wraps the live model. If it fails (expired key, rate limit, network), the call keeps going
+    on the simulated model and says so, instead of dying with a 500 in the middle of a demo."""
+
+    def __init__(self, live):
+        self.live, self.fallback, self.error = live, SimulatedModel(), None
+
+    @property
+    def name(self):
+        return "simulated (live model failed)" if self.error else self.live.name
+
+    def chat(self, messages):
+        if self.error is None:
+            try:
+                return self.live.chat(messages)
+            except Exception as exc:  # noqa: BLE001
+                self.error = f"{type(exc).__name__}: {str(exc)[:200]}"
+        return self.fallback.chat(messages)
+
+
 def pick_model():
-    if os.getenv("OPENAI_API_KEY") and os.getenv("DEMO_FAKE_LLM") != "1":
-        return OpenAIModel()
+    if (os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY")) and os.getenv("DEMO_FAKE_LLM") != "1":
+        return ResilientModel(OpenAIModel())
     return SimulatedModel()

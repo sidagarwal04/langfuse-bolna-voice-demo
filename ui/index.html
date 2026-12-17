@@ -168,7 +168,8 @@ async function sendTurn(text) {
   busy = false;
   bubble("agent", r.reply);
   lastCall = r.call; render();
-  $("#hint").textContent = "";
+  $("#p-model").textContent = r.model;
+  $("#hint").textContent = r.model_error ? "The live model failed (" + r.model_error + "). Using the simulated model." : "";
   speak(r.reply);
 }
 

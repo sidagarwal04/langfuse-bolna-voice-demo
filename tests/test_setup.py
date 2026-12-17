@@ -190,3 +190,18 @@ class Voice(unittest.TestCase):
         finally:
             if key: os.environ["BOLNA_API_KEY"] = key
         self.assertEqual(c.post("/api/setup/voice", json={"provider": "x"}).status_code, 400)
+
+
+class Resilient(unittest.TestCase):
+    def test_expired_key_falls_back_to_simulated_instead_of_crashing(self):
+        from app.llm import ResilientModel
+        class Dead:
+            name = "gpt-x"
+            def chat(self, m): raise RuntimeError("401 Your API key has expired")
+        m = ResilientModel(Dead())
+        self.assertEqual(m.name, "gpt-x")
+        out = m.chat([{"role": "system", "content": "Book the date the caller says."},
+                      {"role": "user", "content": "move my appointment to next Tuesday"}])
+        self.assertIn("RuntimeError", m.error)
+        self.assertTrue(out["tool_calls"] or out["content"])
+        self.assertIn("failed", m.name)

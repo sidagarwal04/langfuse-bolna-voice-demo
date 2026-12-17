@@ -117,7 +117,8 @@ def turn():
     if call is None:
         return jsonify({"error": "unknown call"}), 404
     reply = agent.run_turn(tracer, model, call, body["text"])
-    return jsonify({"reply": reply, "call": json.loads(json.dumps(view(call), default=str))})
+    return jsonify({"reply": reply, "model": model.name, "model_error": getattr(model, "error", None),
+                    "call": json.loads(json.dumps(view(call), default=str))})
 
 
 @app.post("/api/call/end")
