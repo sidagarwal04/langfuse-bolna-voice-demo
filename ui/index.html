@@ -257,7 +257,9 @@ function startRec() {
     if (micOn && callId && !speaking && !busy) setTimeout(startRec, 300); };
   try { rec.start(); $("#hint").textContent = "Listening..."; } catch (e) {}
 }
-function stopRec() { if (rec) { rec.onend = null; try { rec.stop(); } catch (e) {} rec = null; } }
+function stopRec() {
+  if ($("#hint").textContent === "Listening...") $("#hint").textContent = "";
+  if (rec) { rec.onend = null; try { rec.stop(); } catch (e) {} rec = null; } }
 
 async function endCall() {
   micOn = false; stopRec(); speechSynthesis.cancel && speechSynthesis.cancel();
@@ -313,7 +315,7 @@ $("#lang").onchange = () => { if (micOn && callId) { stopRec(); startRec(); } };
 $("#mic").onclick = () => {
   if (!SR) { $("#hint").textContent = "No speech input in this browser. Type instead."; return; }
   micOn = !micOn; $("#mic").textContent = micOn ? "Mic on" : "Mic off"; $("#mic").classList.toggle("on", micOn);
-  if (!micOn) return stopRec();
+  if (!micOn) { stopRec(); liveBubble(""); $("#hint").textContent = ""; return; }
   greetFirst();
 };
 $("#lights").onclick = () => { lightsOn = !lightsOn; renderTrace(); };
