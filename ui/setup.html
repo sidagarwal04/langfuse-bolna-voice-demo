@@ -51,7 +51,7 @@ details summary{cursor:pointer;color:var(--yellow);font-weight:600;font-size:14p
 
   <section class="step" id="s1">
     <h2><span class="num">1</span>Your keys <span class="status" id="st1"></span></h2>
-    <p class="mute">Saved to a local <code>.env</code> file on this laptop and never sent anywhere except Langfuse, OpenAI and Bolna. Leave a box empty to keep what is saved.</p>
+    <p class="mute">Saved to a local <code>.env</code> file on this laptop and never sent anywhere except Langfuse and Bolna (and OpenAI, only if you add that optional key). Leave a box empty to keep what is saved.</p>
     <div class="grid">
       <label>Langfuse region
         <select id="region"><option value="eu">EU (cloud.langfuse.com)</option><option value="us">US (us.cloud.langfuse.com)</option><option value="custom">Self hosted</option></select></label>
@@ -59,8 +59,11 @@ details summary{cursor:pointer;color:var(--yellow);font-weight:600;font-size:14p
       <label>Langfuse public key<input id="lfpub" placeholder="pk-lf-..." autocomplete="off"></label>
       <label>Langfuse secret key<input id="lfsec" type="password" placeholder="sk-lf-..." autocomplete="off"></label>
       <label>Bolna API key<input id="bolna" type="password" placeholder="bn-..." autocomplete="off"></label>
-      <label>OpenAI API key (optional, for the browser caller)<input id="openai" type="password" placeholder="sk-..." autocomplete="off"></label>
     </div>
+    <details><summary>Optional: a model key for the browser mic demo only</summary>
+      <p class="mute" style="margin:8px 0">Phone calls run on Bolna's own model and never use this. Leave it empty and the browser demo uses a built-in stand-in.</p>
+      <label>OpenAI API key<input id="openai" type="password" placeholder="sk-..." autocomplete="off"></label>
+    </details>
     <div class="row"><button id="save">Save and check</button><span class="msg" id="m1"></span></div>
   </section>
 
