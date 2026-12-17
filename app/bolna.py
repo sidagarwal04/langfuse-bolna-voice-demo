@@ -115,7 +115,43 @@ def tts_voices(language, provider_id, model_id):
          "accent": v.get("accent"), "preview_url": v.get("preview_url")} for v in (items or [])]}
 
 
-def agent_body(public_url, token, language="en", with_tools=True):
+def get_agent(agent_id):
+    """The agent as it is in the Bolna dashboard right now (None if it can't be read)."""
+    try:
+        r = requests.get(f"{API}/v2/agent/{agent_id}", headers=_headers(), timeout=20)
+        return r.json() if r.status_code < 300 else None
+    except (requests.RequestException, ValueError):
+        return None
+
+
+DASHBOARD_KEYS = ("llm_agent", "synthesizer", "transcriber")
+
+
+def dashboard_settings(agent_json):
+    """The model, voice and transcriber someone chose in the dashboard, taken from the first
+    task's tools_config. Empty if the response does not look like an agent."""
+    if not isinstance(agent_json, dict):
+        return {}
+    cfg = agent_json.get("agent_config") if isinstance(agent_json.get("agent_config"), dict) else agent_json
+    for task in cfg.get("tasks") or []:
+        tc = (task or {}).get("tools_config") or {}
+        found = {k: tc[k] for k in DASHBOARD_KEYS if tc.get(k)}
+        if found:
+            return found
+    return {}
+
+
+def summarize(tools_config):
+    llm = (tools_config.get("llm_agent") or {}).get("llm_config") or {}
+    syn = tools_config.get("synthesizer") or {}
+    voice = (syn.get("provider_config") or {}).get("voice") or (syn.get("provider_config") or {}).get("voice_id")
+    tr = tools_config.get("transcriber") or {}
+    return {"llm": f"{llm.get('provider')} / {llm.get('model')}",
+            "voice": f"{syn.get('provider')} / {voice}",
+            "transcriber": f"{tr.get('provider')} / {tr.get('model')}"}
+
+
+def agent_body(public_url, token, language="en", with_tools=True, inherit=None):
     tools_config = {
         "llm_agent": {"agent_type": "simple_llm_agent", "agent_flow_type": "streaming",
                       "llm_config": {"provider": LLM_PROVIDER(), "model": LLM_MODEL(),
@@ -127,6 +163,13 @@ def agent_body(public_url, token, language="en", with_tools=True):
         "input": {"provider": "plivo", "format": "wav"},
         "output": {"provider": "plivo", "format": "wav"},
     }
+    # Settings chosen in the dashboard win over the defaults above, unless you set an override in .env.
+    for key, value in (inherit or {}).items():
+        if key == "llm_agent" and (os.environ.get("BOLNA_LLM_PROVIDER") or os.environ.get("BOLNA_LLM_MODEL")):
+            continue
+        if key == "synthesizer" and os.environ.get("BOLNA_TTS_PROVIDER"):
+            continue
+        tools_config[key] = value
     if with_tools:
         tools_config["api_tools"] = api_tools(public_url, token)
     return {
@@ -145,17 +188,22 @@ def agent_body(public_url, token, language="en", with_tools=True):
     }
 
 
-def create_agent(public_url, token, language="en"):
-    """Creates the agent with the tool attached. If Bolna rejects the tool, creates it
-    without and says so, so the page can show the JSON to paste by hand."""
-    for with_tools in (True, False):
-        r = requests.post(f"{API}/v2/agent", json=agent_body(public_url, token, language, with_tools),
-                          headers=_headers(), timeout=30)
+def create_agent(public_url, token, language="en", inherit_from=None):
+    """Creates the agent with the tool attached. If an earlier agent exists, its model, voice and
+    transcriber are read from Bolna and reused, so what you set in the dashboard is kept. If Bolna
+    rejects those, or the tool, it falls back step by step and says so."""
+    inherit = dashboard_settings(get_agent(inherit_from)) if inherit_from else {}
+    attempts = ([(inherit, True), (inherit, False)] if inherit else []) + [(None, True), (None, False)]
+    r = None
+    for settings, with_tools in attempts:
+        body = agent_body(public_url, token, language, with_tools, inherit=settings)
+        r = requests.post(f"{API}/v2/agent", json=body, headers=_headers(), timeout=30)
         if r.status_code < 300:
             data = r.json()
             return {"ok": True, "agent_id": data.get("agent_id"), "tool_sent": with_tools,
-                    "state": data.get("state")}
-        if not with_tools or r.status_code in (401, 403):
+                    "state": data.get("state"), "inherited": bool(settings),
+                    "settings": summarize(body["agent_config"]["tasks"][0]["tools_config"])}
+        if r.status_code in (401, 403):
             break
     return {"ok": False, "status": r.status_code, "detail": r.text[:600]}
 

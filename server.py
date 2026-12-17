@@ -314,13 +314,14 @@ def setup_agent():
         return jsonify({"error": "No public address yet. Wait for step 2 to finish."}), 400
     lang = d.get("language") or os.getenv("BOLNA_LANGUAGE", "en")
     old = os.getenv("BOLNA_AGENT_ID")
-    res = bolna.create_agent(url, tool_token(), lang)
+    res = bolna.create_agent(url, tool_token(), lang, inherit_from=old)
     if not res["ok"]:
         return jsonify({"error": f"Bolna said {res['status']}: {res['detail']}"}), 502
     envfile.upsert({"BOLNA_AGENT_ID": res["agent_id"], "BOLNA_AGENT_URL": url, "BOLNA_LANGUAGE": lang})
     if old and old != res["agent_id"]:
         bolna.delete_agent(old)
     return jsonify({"agent_id": res["agent_id"], "tool_sent": res["tool_sent"],
+                    "inherited": res["inherited"], "settings": res["settings"],
                     "function": bolna.function_def(url, tool_token())})
 
 

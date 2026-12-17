@@ -105,7 +105,7 @@ class SetupApi(unittest.TestCase):
         self.assertEqual(self.c.post("/api/setup/agent", json={}).status_code, 400)
         os.environ["BOLNA_API_KEY"] = "bn-1"
         with mock.patch.object(tunnel, "public_url", return_value="https://x.trycloudflare.com"), \
-             mock.patch.object(bolna, "create_agent", return_value={"ok": True, "agent_id": "ag-9", "tool_sent": True}):
+             mock.patch.object(bolna, "create_agent", return_value={"ok": True, "agent_id": "ag-9", "tool_sent": True, "inherited": True, "settings": {"llm": "bolna / g", "voice": "sarvam / Priya", "transcriber": "sarvam / saaras:v4"}}):
             r = self.c.post("/api/setup/agent", json={"language": "hi"}).get_json()
         self.assertEqual(r["agent_id"], "ag-9")
         s = self.c.get("/api/setup/status").get_json()["agent"]
@@ -275,3 +275,64 @@ class AutoGreeting(unittest.TestCase):
         self.assertIn("How can I help", g)
         self.assertIn("नमस्ते", g)
         self.assertEqual(server.get_call(cid, "browser", create=False).language, "en")
+
+
+class Dashboard(unittest.TestCase):
+    DASH = {"agent_config": {"tasks": [{"tools_config": {
+        "llm_agent": {"agent_type": "simple_llm_agent", "llm_config": {"provider": "bolna", "model": "gemma-4-26b-exact"}},
+        "synthesizer": {"provider": "sarvam", "provider_config": {"voice": "Priya", "voice_id": "v9", "model": "bulbul:v3"}},
+        "transcriber": {"provider": "sarvam", "model": "saaras:v4", "language": "en"},
+        "input": {"provider": "plivo"}}}]}}
+
+    def setUp(self):
+        import os
+        self.saved = {k: os.environ.pop(k, None) for k in
+                      ("BOLNA_LLM_PROVIDER", "BOLNA_LLM_MODEL", "BOLNA_TTS_PROVIDER", "BOLNA_API_KEY")}
+        os.environ["BOLNA_API_KEY"] = "bn-t"
+
+    def tearDown(self):
+        import os
+        for k, v in self.saved.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
+
+    def test_reads_only_model_voice_and_transcriber_from_the_dashboard_agent(self):
+        got = bolna.dashboard_settings(self.DASH)
+        self.assertEqual(set(got), {"llm_agent", "synthesizer", "transcriber"})
+        self.assertEqual(bolna.dashboard_settings({"nonsense": 1}), {})
+        self.assertEqual(bolna.dashboard_settings(None), {})
+
+    def test_new_agent_keeps_dashboard_choices_and_our_tool(self):
+        from unittest import mock
+        class R:
+            status_code = 201
+            def json(s): return {"agent_id": "new-1", "state": "created"}
+        sent = []
+        with mock.patch.object(bolna, "get_agent", return_value=self.DASH), \
+             mock.patch("app.bolna.requests.post", side_effect=lambda u, json, **k: (sent.append(json), R())[1]):
+            res = bolna.create_agent("https://x", "tok", "en", inherit_from="old-1")
+        tc = sent[0]["agent_config"]["tasks"][0]["tools_config"]
+        self.assertEqual(tc["llm_agent"]["llm_config"]["model"], "gemma-4-26b-exact")
+        self.assertEqual(tc["transcriber"]["model"], "saaras:v4")
+        self.assertIn("api_tools", tc)
+        self.assertTrue(res["inherited"])
+        self.assertEqual(res["settings"]["voice"], "sarvam / Priya")
+
+    def test_falls_back_to_defaults_when_bolna_rejects_the_copied_settings(self):
+        from unittest import mock
+        class R:
+            def __init__(s, c): s.status_code = c; s.text = "bad"
+            def json(s): return {"agent_id": "new-2"}
+        replies = iter([R(422), R(422), R(201)])
+        with mock.patch.object(bolna, "get_agent", return_value=self.DASH), \
+             mock.patch("app.bolna.requests.post", side_effect=lambda *a, **k: next(replies)):
+            res = bolna.create_agent("https://x", "tok", "en", inherit_from="old-1")
+        self.assertTrue(res["ok"])
+        self.assertFalse(res["inherited"])
+
+    def test_env_override_beats_the_dashboard(self):
+        import os
+        os.environ["BOLNA_LLM_MODEL"] = "forced"
+        tc = bolna.agent_body("https://x", "t", inherit=bolna.dashboard_settings(self.DASH))["agent_config"]["tasks"][0]["tools_config"]
+        self.assertEqual(tc["llm_agent"]["llm_config"]["model"], "forced")

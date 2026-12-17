@@ -176,7 +176,9 @@ $("#agent").onclick = async () => {
   $("#m4").textContent = "Creating..."; $("#m4").className = "msg";
   const r = await post("/api/setup/agent", {language: $("#lang").value});
   if (!r.ok) { $("#m4").textContent = r.error; $("#m4").className = "msg bad"; mark(4, false, "Failed", true); return; }
-  $("#m4").textContent = "Agent " + r.agent_id + (r.tool_sent
+  const st = r.settings || {};
+  $("#m4").textContent = "Agent " + r.agent_id + ". " + (r.inherited ? "Kept your dashboard settings. " : "Used the defaults. ")
+    + "Brain: " + st.llm + ". Voice: " + st.voice + ". Ears: " + st.transcriber + (r.tool_sent
     ? ". The tool was sent with it. Open the agent's Tools tab once to confirm it is listed."
     : ". Bolna did not accept the tool through the API, so paste it by hand (see below).");
   $("#fn").open = !r.tool_sent;
