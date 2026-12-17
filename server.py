@@ -171,6 +171,7 @@ def web_session():
     if not web_ready():
         return jsonify({"error": "Create the Bolna agent first (setup page)."}), 400
     ud = (request.get_json(silent=True) or {}).get("user_data") or {}
+    ensure_pointed()  # fixes itself if the tunnel address changed since the agent was made
     text, name, version, _ = promptstore.active(tracer)
     body = {"agent_id": os.getenv("BOLNA_AGENT_ID"),
             "user_data": {"rules": text, "prompt_version": str(version)}}
@@ -517,20 +518,32 @@ def setup_call():
     return jsonify(res), (200 if res["ok"] else 502)
 
 
+_SYNC = threading.Lock()
+
+
+def ensure_pointed():
+    """A quick tunnel gets a new address on every start. Make sure the agent's tool and webhook use today's
+    address. Cheap when nothing changed; runs at startup and again right before each web call."""
+    url = tunnel.public_url()
+    if not (url and web_ready()) or os.getenv("BOLNA_AGENT_URL") == url:
+        return True
+    with _SYNC:
+        if os.getenv("BOLNA_AGENT_URL") == url:
+            return True
+        res = bolna.repoint_agent(os.getenv("BOLNA_AGENT_ID"), url)
+        print("[agent] pointed at", url, "->", "ok" if res["ok"] else res.get("detail"))
+        if res["ok"]:
+            envfile.upsert({"BOLNA_AGENT_URL": url})
+            os.environ["BOLNA_AGENT_URL"] = url
+        return res["ok"]
+
+
 def autosync_agent():
-    """A quick tunnel gets a new address every time the server starts. Once it is up, point the agent at it."""
     for _ in range(90):
         if tunnel.public_url() or tunnel.status().get("state") in ("missing", "error"):
             break
         time.sleep(1)
-    url = tunnel.public_url()
-    if not (url and web_ready()) or os.getenv("BOLNA_AGENT_URL") == url:
-        return
-    res = bolna.repoint_agent(os.getenv("BOLNA_AGENT_ID"), url)
-    print("[agent] pointed at", url, "->", "ok" if res["ok"] else res.get("detail"))
-    if res["ok"]:
-        envfile.upsert({"BOLNA_AGENT_URL": url})
-        os.environ["BOLNA_AGENT_URL"] = url
+    ensure_pointed()
 
 
 if __name__ == "__main__":

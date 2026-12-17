@@ -110,9 +110,9 @@ a{color:var(--yellow)}
 <main>
   <section class="card" id="caller">
     <h2>CALLER</h2>
-        <div class="seg"><button id="m-web">Bolna web call</button><button id="m-local">Practice here</button></div>
+        <div class="seg" id="seg" hidden><button id="m-web">Bolna web call</button><button id="m-local">Practice here</button></div>
     <div id="webbox">
-      <p class="sub">A live call with your Bolna agent, right in this tab. Its brain, ears and voice are whatever is set in the Bolna dashboard, so change them there and the next call uses them.</p>
+      <p class="sub">A live voice call with the agent, right in this tab. Allow the microphone when asked.</p>
       <div class="wset" id="wset"><b>Brain</b><span>...</span><b>Ears</b><span>...</span><b>Voice</b><span>...</span></div>
       <label class="lbl" for="wlang">Start the call in</label>
       <select id="wlang" aria-label="Start the call in">
@@ -121,7 +121,6 @@ a{color:var(--yellow)}
         <option value="hi">Hindi</option>
         <option value="kn">Kannada</option>
       </select>
-      <p class="sub" id="wlangnote">Other languages work once they are added under Languages &amp; Voice in the Bolna dashboard.</p>
       <div class="blind" id="waddr" hidden></div>
       <div class="kv"><button id="wstart">Start web call</button><button class="ghost" id="wend" disabled>End call</button></div>
       <div class="wstate" id="wstate"></div>
@@ -170,7 +169,6 @@ a{color:var(--yellow)}
     </div>
   </section>
 </main>
-<footer style="padding:10px 16px 24px;color:var(--mute);font-size:13px"><a href="/setup">Setup</a>: keys, voice, phone test call</footer>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -181,6 +179,7 @@ async function api(path, body) {
   return r.json();
 }
 
+const DEBUG = /[?&]debug/.test(location.search);
 let wT = 0, wEnd = 0, mode = null, webOn = false, wcall = null, wActive = false, wWaiting = false, webInfo = null, lastState = null, lfOn = null, lfKeys = false, callId = null, micOn = false, speaking = false, busy = false, lastCall = null, lightsOn = false, rec = null;
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -215,6 +214,7 @@ function renderModel() {
 async function setMode(m) {
   if (m === "web" && !webOn) m = "local";
   mode = m;
+  $("#seg").hidden = !(DEBUG && webOn);  // the practice switch is for the presenter: add ?debug=1
   $("#m-web").classList.toggle("on", m === "web"); $("#m-local").classList.toggle("on", m === "local");
   $("#m-web").disabled = !webOn; $("#m-web").title = webOn ? "" : "Create the Bolna agent on the setup page first";
   $("#webbox").hidden = m !== "web"; $("#localbox").hidden = m !== "local";
@@ -227,7 +227,7 @@ async function loadWebInfo() {
   try { i = await api("/api/web/info"); } catch (e) { return; }
   webInfo = i;
   const set = i.settings;
-  renderAddr(i.address);
+  if (DEBUG) renderAddr(i.address);
   $("#wset").innerHTML = set
     ? `<b>Brain</b><span>${esc(set.llm)}</span><b>Ears</b><span>${esc(set.transcriber)}</span><b>Voice</b><span>${esc(set.voice)}</span>`
     : `<b>Brain</b><span>read from Bolna when the call starts</span>`;
@@ -276,11 +276,13 @@ async function webStart() {
     wcall.on("call-end", e => { wActive = false; wEnd = Date.now(); $("#wend").disabled = true; $("#wstart").disabled = false;
       wmsg("Call ended" + (e && e.reason ? " (" + e.reason + ")" : "") + ". Waiting for Bolna's report of the call..."); });
     wcall.on("error", e => { wActive = false; wWaiting = false; $("#wend").disabled = true; $("#wstart").disabled = false;
-      wmsg("Bolna said: " + ((e && (e.message || e.code)) || "something went wrong") + (e && e.scope === "customer" ? " (your account's call limit)" : "")); });
+      const m = (e && (e.message || e.code)) || "something went wrong";
+      wmsg(/language/i.test(m) ? "That language is not set up on this agent yet. Pick another one." : e && e.scope ? "The agent is busy right now. Please try again in a moment." : "Could not start the call: " + m); });
     await wcall.start({userData: {lang: $("#wlang").value, lf: !lfKeys || lfOn}});
   } catch (e) {
     wActive = false; $("#wstart").disabled = false; $("#wend").disabled = true;
-    wmsg("Could not start the call: " + (e && e.message ? e.message : e));
+    const m = e && e.message ? e.message : String(e);
+    wmsg(/language/i.test(m) ? "That language is not set up on this agent yet. Pick another one." : "Could not start the call: " + m);
   }
 }
 
@@ -293,7 +295,7 @@ setInterval(async () => {  // follow the web call through our own server: tool r
   if (!r.call) {
     if (wEnd && !wActive && Date.now() - wEnd > 12000) {
       wWaiting = false; loadWebInfo();
-      wmsg("The call ended and Bolna never reached this server, so there is nothing to show. Check the line above, then try again.");
+      wmsg(DEBUG ? "The call ended and Bolna never reached this server, so there is nothing to show. Check the address line above." : "The call ended before it could finish. Please try again.");
     }
     return;
   }

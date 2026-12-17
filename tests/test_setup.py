@@ -608,3 +608,30 @@ class Repoint(unittest.TestCase):
         with mock.patch.object(bolna, "get_agent", side_effect=reads), mock.patch.object(bolna.requests, "put", lambda *a, **k: R()):
             res = bolna.repoint_agent("a1", self.NEW)
         self.assertFalse(res["ok"])
+
+
+class SelfHealing(unittest.TestCase):
+    def test_agent_is_pointed_at_the_new_address_before_a_web_call_and_only_once(self):
+        calls = []
+        env = {"BOLNA_API_KEY": "bn-t", "BOLNA_AGENT_ID": "a1", "BOLNA_AGENT_URL": "https://old.trycloudflare.com"}
+
+        class R:
+            status_code = 200
+            text = "{}"
+            def json(self): return {"s": 1}
+
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(server.tunnel, "public_url", return_value="https://new.trycloudflare.com"), \
+                mock.patch.object(server.bolna, "repoint_agent", lambda a, u: calls.append(u) or {"ok": True}), \
+                mock.patch.object(server.envfile, "upsert"), \
+                mock.patch.object(server.requests, "post", lambda *a, **k: R()):
+            c = server.app.test_client()
+            c.post("/api/web/session", json={})
+            c.post("/api/web/session", json={})
+            self.assertEqual(os.environ["BOLNA_AGENT_URL"], "https://new.trycloudflare.com")
+        self.assertEqual(calls, ["https://new.trycloudflare.com"])
+
+    def test_page_has_no_setup_link_or_presenter_notes(self):
+        html = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui", "index.html"), encoding="utf-8").read()
+        self.assertNotIn('href="/setup"', html)
+        self.assertNotIn("Bolna dashboard", html)
