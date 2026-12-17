@@ -13,9 +13,13 @@ API = os.environ.get("BOLNA_API_BASE", "https://api.bolna.ai")
 PROMPT = ("{rules}\n\n"
           "(Internal, never say this aloud. Call ID: {call_sid}. Prompt version: {prompt_version}.)")
 PROMPT_LANGUAGE = ("\n\nReply in the language the caller is speaking right now: English, Hindi or Kannada. "
-                   "If the caller switches language, switch with them.")
-OLD_LANGUAGE_LINE = re.compile(r"\n*Speak only in \w+ for the whole call, including the first reply\.")
-AGENT_REV = "2"  # bump when the agent definition changes in a way existing agents need (tool token, prompt line)
+                   "If the caller switches language, switch with them. Hindi or Kannada words spelled in English "
+                   "letters (for example 'kal ke liye' or 'naale beku') count as that language: answer in it, "
+                   "in its own script. Do not fall back to English because of earlier turns.")
+OLD_LANGUAGE_LINE = re.compile(r"\n*(Speak only in \w+ for the whole call, including the first reply\."
+                               r"|Reply in the language the caller is speaking right now:.*?Do not fall back to English because of earlier turns\."
+                               r"|Reply in the language the caller is speaking right now:.*?switch with them\.)", re.S)
+AGENT_REV = "3"  # bump when the agent definition changes in a way existing agents need (tool token, prompt line)
 
 
 def _headers():
@@ -222,7 +226,7 @@ def _rewrite(node, new_url, token=None):
     English-only filler line, and replaces the old 'speak only in X' line in the prompt."""
     if isinstance(node, str):
         s = TUNNEL_URL.sub(new_url, node)
-        if OLD_LANGUAGE_LINE.search(s):
+        if OLD_LANGUAGE_LINE.search(s) and not s.endswith(PROMPT_LANGUAGE):
             s = OLD_LANGUAGE_LINE.sub("", s).rstrip() + PROMPT_LANGUAGE
         return s
     if isinstance(node, list):

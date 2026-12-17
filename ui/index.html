@@ -235,6 +235,10 @@ async function loadWebInfo() {
 }
 
 let addrTries = 0, addrTimer = null;
+function lastFromBolna(a) {
+  const r = (a.recent || []).map(e => e.kind + " " + e.ago + " s ago" + (e.note ? " (" + e.note + ")" : "")).join(", ");
+  return "<br>Last from Bolna: " + (r ? esc(r) : "nothing yet") + ".";
+}
 function renderAddr(a) {
   clearTimeout(addrTimer);
   if (a && !a.ok && ["starting", "unreachable"].includes(a.problem) && addrTries++ < 20) addrTimer = setTimeout(loadWebInfo, 3000);
@@ -242,9 +246,9 @@ function renderAddr(a) {
   const box = $("#waddr");
   if (!a || a.ok) { box.hidden = !a; if (a) { box.className = "wset"; box.style.display = "block";
     const r = (a.recent || []).map(e => e.kind + " " + e.ago + " s ago" + (e.note ? " (" + e.note + ")" : "")).join(", ");
-    box.innerHTML = "Bolna can reach this server." + (r ? " Last from Bolna: " + esc(r) + "." : " Nothing from Bolna yet."); } return; }
+    box.innerHTML = "This computer can reach the public address." + lastFromBolna(a); } return; }
   box.className = "blind"; box.style.display = ""; box.hidden = false;
-  box.innerHTML = "<b>" + (a.problem === "starting" ? "Getting ready." : "Bolna cannot reach this server.") + "</b> " + esc(a.detail) +
+  box.innerHTML = "<b>" + (a.problem === "starting" ? "Getting ready." : a.problem === "unreachable" ? "Checking the tunnel." : "Bolna cannot reach this server.") + "</b> " + esc(a.detail) + (a.recent ? lastFromBolna(a) : "") +
     (a.problem === "stale" ? '<br><br><button id="repoint">Point the agent at this address</button> <span id="repoint-msg"></span>' : "");
   const b = $("#repoint");
   if (b) b.onclick = async () => {
@@ -273,7 +277,7 @@ async function webStart() {
     if (!window.BolnaWebCall) await loadSdk((webInfo && webInfo.sdk) || "");
     wcall = new window.BolnaWebCall({sessionUrl: "/api/web/session"});
     wcall.on("call-start", () => { wActive = true; wWaiting = true; wT = Date.now(); wEnd = 0; $("#wend").disabled = false; wmsg("Connected. Talk to Maya. She speaks first."); });
-    wcall.on("call-end", e => { wActive = false; wEnd = Date.now(); $("#wend").disabled = true; $("#wstart").disabled = false;
+    wcall.on("call-end", e => { wActive = false; wEnd = Date.now(); if (DEBUG) setTimeout(loadWebInfo, 4000); $("#wend").disabled = true; $("#wstart").disabled = false;
       wmsg("Call ended" + (e && e.reason ? " (" + e.reason + ")" : "") + ". Waiting for Bolna's report of the call..."); });
     wcall.on("error", e => { wActive = false; wWaiting = false; $("#wend").disabled = true; $("#wstart").disabled = false;
       const m = (e && (e.message || e.code)) || "something went wrong";

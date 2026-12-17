@@ -687,3 +687,17 @@ class Migration(unittest.TestCase):
         with mock.patch.dict(os.environ, {"BOLNA_API_KEY": "bn-t", "BOLNA_AGENT_ID": "a1"}), \
                 mock.patch.object(server.bolna, "latest_execution", return_value={"id": "e", "status": "in-progress"}):
             self.assertIsNone(server.app.test_client().get("/api/web/call").get_json()["call"])
+
+
+class PromptLine(unittest.TestCase):
+    def test_every_earlier_language_line_is_replaced_by_the_current_one_and_it_settles(self):
+        old1 = "{rules}\n\nSpeak only in English for the whole call, including the first reply."
+        old2 = ("{rules}\n\nReply in the language the caller is speaking right now: English, Hindi or Kannada. "
+                "If the caller switches language, switch with them.")
+        for old in (old1, old2):
+            once = bolna._rewrite(old, "https://n.trycloudflare.com")
+            self.assertTrue(once.endswith(bolna.PROMPT_LANGUAGE))
+            self.assertEqual(once.count("Reply in the language"), 1)
+            self.assertNotIn("Speak only in", once)
+            self.assertEqual(bolna._rewrite(once, "https://n.trycloudflare.com"), once)  # a second pass changes nothing
+        self.assertIn("kal ke liye", bolna.PROMPT_LANGUAGE)

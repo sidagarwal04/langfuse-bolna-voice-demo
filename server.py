@@ -142,15 +142,19 @@ def address_check(agent_json):
                 "detail": st.get("error") or "No tunnel is running. Restart the server with cloudflared installed, or set PUBLIC_URL in .env."}
     pointed = bolna.agent_addresses(agent_json) if agent_json else None
     stale = [u for u in (pointed or []) if u != url]
+    recent = [{"kind": e["kind"], "ago": int(time.time() - e["t"]), "note": e["note"]} for e in EVENTS[-3:]]
+    why = ""
     try:
         reach = requests.get(url + "/healthz", timeout=6).status_code == 200
-    except requests.RequestException:
+    except requests.RequestException as exc:
         reach = False
+        why = "its name did not resolve yet" if any(w in str(exc).lower() for w in ("resolve", "nodename", "name or service")) else type(exc).__name__
     if stale:
-        return {"ok": False, "problem": "stale", "detail": "The agent still points at an old address, so Bolna cannot call the tool or send the report.", "current": url, "old": stale}
+        return {"ok": False, "problem": "stale", "detail": "The agent still points at an old address, so Bolna cannot call the tool or send the report.", "current": url, "old": stale, "recent": recent}
     if not reach:
-        return {"ok": False, "problem": "unreachable", "detail": "This server's public address did not answer. Give the tunnel a few seconds, or restart it.", "current": url}
-    return {"ok": True, "current": url, "recent": [{"kind": e["kind"], "ago": int(time.time() - e["t"]), "note": e["note"]} for e in EVENTS[-3:]]}
+        return {"ok": False, "problem": "unreachable", "recent": recent, "current": url,
+                "detail": f"This computer could not open the public address ({why}). A new tunnel can take up to a minute to resolve here, and Bolna may reach it anyway: what counts is the last line below after a call."}
+    return {"ok": True, "current": url, "recent": recent}
 
 
 @app.post("/api/web/repoint")
