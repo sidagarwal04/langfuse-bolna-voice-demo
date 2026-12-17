@@ -62,13 +62,13 @@ a{color:var(--yellow)}
 <body>
 <header>
   <h1><span>Rescheduler</span> voice agent</h1>
-  <span class="pill">Prompt <b id="p-name">...</b></span>
+  <span class="pill" id="p-btn" role="button" tabindex="0" title="Show the prompt text" style="cursor:pointer">Prompt <b id="p-name">...</b> (view)</span>
   <span class="pill">Model <b id="p-model">...</b></span>
   <span class="pill">Langfuse <b id="p-lf">...</b></span>
   <span class="pill" id="p-today"></span>
-  <a class="pill" href="/setup" style="text-decoration:none">Setup</a>
   <button class="ghost" id="promote">Promote Fixed prompt</button>
 </header>
+<div id="promptbox" hidden style="margin:12px 16px 0;padding:14px 18px;border:1px solid var(--line);border-radius:6px;background:var(--panel)"><h3 style="margin:0 0 8px;font-size:14px"></h3><pre style="margin:0;white-space:pre-wrap;font-size:13px"></pre></div>
 
 <main>
   <section class="card" id="caller">
@@ -106,7 +106,7 @@ a{color:var(--yellow)}
     <h2>WHAT LANGFUSE SHOWS</h2>
     <div class="kv"><button id="lights">Open the trace</button>
       <label class="pill"><input type="checkbox" id="follow"> Follow real Bolna calls</label></div>
-    <div class="dark" id="lf-dark">Lights off.<br>Nothing recorded for you yet.</div>
+    <div class="dark" id="lf-dark">Lights off.<br>Click Open the trace to see what Langfuse recorded.</div>
     <div id="lf-body" hidden>
       <div class="links"><span id="lf-id"></span><a id="lf-link" target="_blank" rel="noopener" hidden>Open in Langfuse</a></div>
       <div class="scores" id="lf-scores"></div>
@@ -114,6 +114,7 @@ a{color:var(--yellow)}
     </div>
   </section>
 </main>
+<footer style="padding:10px 16px 24px;color:var(--mute);font-size:13px">Phone calls and keys: <a href="/setup">open setup</a></footer>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -130,6 +131,8 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 async function loadState() {
   const s = await api("/api/state");
   $("#p-name").textContent = s.prompt.name;
+  $("#promptbox pre").textContent = s.prompt.text || "";
+  $("#promptbox h3").textContent = "Prompt " + s.prompt.name + " (version " + s.prompt.version + "). This is what Maya is told at the start of every call.";
   $("#p-model").textContent = s.model;
   $("#p-lf").textContent = s.langfuse ? "connected" : "off (local view)";
   $("#p-today").textContent = s.today;
@@ -329,6 +332,8 @@ $("#mic").onclick = () => {
   if (!micOn) { stopRec(); liveBubble(""); $("#hint").textContent = ""; return; }
   greetFirst();
 };
+$("#p-btn").onkeydown = e => { if (e.key === "Enter" || e.key === " ") $("#p-btn").click(); };
+$("#p-btn").onclick = () => { $("#promptbox").hidden = !$("#promptbox").hidden; };
 $("#lights").onclick = () => { lightsOn = !lightsOn; renderTrace(); };
 $("#promote").onclick = async () => { await api("/api/prompt/promote", {to: $("#promote").dataset.to}); loadState(); };
 

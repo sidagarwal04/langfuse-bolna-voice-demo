@@ -64,5 +64,5 @@ def promote(tracer, to: str):
 
 
 def describe(tracer):
-    _, name, version, _ = active(tracer)
-    return {"name": name, "version": version}
+    text, name, version, _ = active(tracer)
+    return {"name": name, "version": version, "text": text}

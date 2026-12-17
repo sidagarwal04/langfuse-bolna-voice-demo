@@ -42,7 +42,8 @@ def run_turn(tracer, model, call, user_text):
                     gen_kw["prompt"] = call.prompt_client
                 with tracer.span(call, "llm", as_type="generation", **gen_kw) as gen:
                     out = model.chat(messages)
-                    gen.update(output={"content": out["content"], "tool_calls": out["tool_calls"]},
+                    gen.update(model=model.name,  # the model that really answered, even after a fallback
+                               output={"content": out["content"], "tool_calls": out["tool_calls"]},
                                **({"usage_details": out["usage"]} if out["usage"] else {}))
                 if not out["tool_calls"]:
                     reply = out["content"]
