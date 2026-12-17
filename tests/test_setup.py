@@ -413,3 +413,25 @@ class PromoteAndBlind(unittest.TestCase):
     def test_state_reports_whether_langfuse_keys_exist(self):
         s = server.app.test_client().get("/api/state").get_json()
         self.assertIn("langfuse", s)
+
+
+class SmallTalk(unittest.TestCase):
+    def reply(self, lang, text, fixed=False):
+        from app.llm import SimulatedModel
+        from app.prompts import FIXED, ORIGINAL
+        sysm = (FIXED if fixed else ORIGINAL) + f"\nCALLER_LANGUAGE: {lang}"
+        return SimulatedModel().chat([{"role": "system", "content": sysm}, {"role": "user", "content": text}])["content"]
+
+    def test_who_are_you_gets_an_introduction_not_a_bare_which_day(self):
+        for lang, q in (("en", "who is this?"), ("hi", "मुझे क्या करना है? आप कौन बोल रहे हैं?"), ("kn", "ನೀವು ಯಾರು?")):
+            for fixed in (False, True):
+                self.assertIn(i18n_say(lang, "intro"), self.reply(lang, q, fixed))
+
+    def test_a_request_without_a_day_still_asks_which_day(self):
+        self.assertEqual(self.reply("en", "I want to move my appointment"), i18n_say("en", "which_day"))
+        self.assertEqual(self.reply("hi", "मुझे अपॉइंटमेंट बदलनी है", True), i18n_say("hi", "which_day"))
+
+
+def i18n_say(lang, key):
+    from app import i18n
+    return i18n.say(lang, key)

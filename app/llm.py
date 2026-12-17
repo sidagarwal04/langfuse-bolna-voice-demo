@@ -49,6 +49,9 @@ class OpenAIModel:
         return {"content": m.content or "", "tool_calls": calls, "usage": usage}
 
 
+INTENT = re.compile(r"appointment|re-?schedul|move|change|book|shift|postpone|अपॉइ|बदल|आगे|टाल|बुक|शिफ्ट|ಅಪಾಯಿಂಟ್|ಬದಲಾ|ಮುಂದೂ|ಬುಕ್", re.I)
+
+
 class SimulatedModel:
     """Follows whichever rules are in the system prompt, the way a model would."""
     name = "simulated"
@@ -65,8 +68,13 @@ class SimulatedModel:
         if fixed:
             return self._fixed_turn(messages, user, phrase)
         if reference_resolve(phrase, today()) is None and not is_ambiguous(phrase):
-            return {"content": say(self.lang, "which_day"), "tool_calls": [], "usage": None}
+            return self._ask(user)
         return self._call(phrase)
+
+    def _ask(self, user):
+        """No day in what the caller said: ask for one, or introduce Maya if they have not said why they called."""
+        key = "which_day" if INTENT.search(user) else "intro"
+        return {"content": say(self.lang, key), "tool_calls": [], "usage": None}
 
     @staticmethod
     def _phrase(text):
@@ -94,7 +102,7 @@ class SimulatedModel:
                     "tool_calls": [], "usage": None}
         d = reference_resolve(phrase, today())
         if d is None:
-            return {"content": say(self.lang, "which_day"), "tool_calls": [], "usage": None}
+            return self._ask(user)
         return {"content": say(self.lang, "shall", date=pretty_date(d, self.lang)),
                 "tool_calls": [], "usage": None}
 
