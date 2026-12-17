@@ -23,6 +23,7 @@ main{display:grid;grid-template-columns:minmax(300px,1fr) minmax(300px,1fr) minm
 .card{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:20px;display:flex;flex-direction:column;gap:14px;min-height:540px}
 .card h2{margin:0;font-size:13px;letter-spacing:.08em;font-weight:600;color:var(--yellow)}
 .card .sub{margin:-8px 0 0;color:var(--mute);font-size:14px}
+.card .lbl{display:block;color:var(--mute);font-size:12px;letter-spacing:.08em;text-transform:uppercase;margin:4px 0 -4px}
 select,input[type=text]{font:inherit;background:var(--ink);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:9px 12px;width:100%}
 .mic{width:96px;height:96px;border-radius:50%;align-self:center;font-size:15px;line-height:1.2}
 .mic.on{background:var(--text);color:var(--ink);box-shadow:0 0 0 8px rgba(251,255,86,.25)}
@@ -73,11 +74,13 @@ a{color:var(--yellow)}
   <section class="card" id="caller">
     <h2>CALLER</h2>
     <p class="sub">Speak, or type if your browser has no speech support.</p>
-    <select id="lang" aria-label="Caller language">
+    <label class="lbl" for="lang">Conversation language</label>
+    <select id="lang" aria-label="Conversation language">
       <option value="en-IN">English (India)</option>
       <option value="hi-IN">Hindi</option>
       <option value="kn-IN">Kannada</option>
     </select>
+    <p class="sub" id="langnote">One setting for both sides: what the mic listens for, and the language Maya replies and speaks in. Speak in the language you pick.</p>
     <div class="kv">
       <button id="start">Start call</button>
       <button class="ghost" id="end" disabled>End call</button>
@@ -186,10 +189,24 @@ async function greetFirst() {
   speak(r.reply);
 }
 
+const FEMALE = /female|woman|samantha|karen|moira|tessa|veena|lekha|soumya|heera|swara|neerja|sapna|kalpana|zira|susan|victoria|fiona|serena|allison|ava|nicky|google (हिन्दी|hindi)/i;
+const MALE = /\bmale\b|rishi|hemant|ravi|prabhat|madhur|gagan|daniel|alex|fred|david|mark|thomas|oliver|aaron|arthur|rishi/i;
+function femaleVoice(lang) {
+  const vs = speechSynthesis.getVoices(), base = lang.slice(0, 2).toLowerCase();
+  const same = vs.filter(v => v.lang.toLowerCase().replace("_", "-") === lang.toLowerCase())
+    .concat(vs.filter(v => v.lang.toLowerCase().startsWith(base) && v.lang.toLowerCase() !== lang.toLowerCase()));
+  return same.find(v => FEMALE.test(v.name) && !MALE.test(v.name)) || same.find(v => !MALE.test(v.name)) || null;
+}
+if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = () => {};
+
 function speak(text) {
   if (!$("#voice").checked || !("speechSynthesis" in window)) return afterSpeech();
   const u = new SpeechSynthesisUtterance(text);
   u.lang = $("#lang").value;
+  const fv = femaleVoice(u.lang);
+  let set = false;
+  if (fv) { try { u.voice = fv; u.lang = fv.lang; u.pitch = 1; set = true; } catch (e) {} }
+  if (!set) { u.pitch = 1.3; $("#langnote").textContent = "No female voice found for this language in your browser, so Maya's pitch is raised. Install one in your system voice settings, or use Chrome."; }
   speaking = true; stopRec();
   u.onend = u.onerror = () => { speaking = false; afterSpeech(); };
   speechSynthesis.cancel(); speechSynthesis.speak(u);
@@ -283,6 +300,7 @@ $("#start").onclick = startCall;
 $("#end").onclick = endCall;
 $("#send").onclick = () => { sendTurn($("#typed").value); $("#typed").value = ""; };
 $("#typed").onkeydown = e => { if (e.key === "Enter") $("#send").click(); };
+$("#lang").onchange = () => { if (micOn && callId) { stopRec(); startRec(); } };
 $("#mic").onclick = () => {
   if (!SR) { $("#hint").textContent = "No speech input in this browser. Type instead."; return; }
   micOn = !micOn; $("#mic").textContent = micOn ? "Mic on" : "Mic off"; $("#mic").classList.toggle("on", micOn);

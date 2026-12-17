@@ -205,9 +205,13 @@ async function loadVoices() {
   $("#mv").textContent = "Loading voices..."; $("#mv").className = "msg";
   const r = await (await fetch(`/api/setup/voices?language=${$("#vlang").value}&provider_id=${p.id}&model_id=${mid}`)).json();
   if (r.error) { $("#mv").textContent = r.error; $("#mv").className = "msg bad"; return; }
+  const fem = r.voices.filter(v => /^f/i.test(v.gender || ""));
+  r.voices = fem.length ? fem : r.voices;
   $("#vvoice").innerHTML = r.voices.map(v => `<option value="${v.voice_id}" data-n="${v.name || ""}" data-p="${v.preview_url || ""}">${v.name || v.voice_id}${v.gender ? " (" + v.gender + (v.accent ? ", " + v.accent : "") + ")" : ""}</option>`).join("");
   $("#vvoice").disabled = $("#vsave").disabled = !r.voices.length;
-  $("#mv").textContent = r.voices.length ? r.voices.length + " voices." : "No voices for this combination.";
+  $("#mv").textContent = !r.voices.length ? "No voices for this combination."
+    : fem.length ? fem.length + " female voices (Maya is a woman, so only these are listed)."
+    : "Bolna did not say which voices are female. Listen to the preview and pick a woman's voice.";
   previewVoice();
 }
 function previewVoice() {
