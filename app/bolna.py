@@ -5,7 +5,7 @@ import re
 
 import requests
 
-API = "https://api.bolna.ai"
+API = os.environ.get("BOLNA_API_BASE", "https://api.bolna.ai")
 PROMPT = ("{rules}\n\n"
           "(Internal, never say this aloud. Call ID: {call_sid}. Prompt version: {prompt_version}.)")
 
@@ -66,15 +66,58 @@ def LLM_MODEL():
     return os.environ.get("BOLNA_LLM_MODEL") or "gemma-4-26b"
 
 
+def synthesizer():
+    """The voice. Picked on the setup page (saved as BOLNA_TTS_* in .env), else the ElevenLabs default."""
+    e = os.environ.get
+    provider = e("BOLNA_TTS_PROVIDER") or "elevenlabs"
+    cfg = {"voice": e("BOLNA_TTS_VOICE_NAME") or "Angelica",
+           "voice_id": e("BOLNA_TTS_VOICE_ID") or "IkSv4tkouLJ6kYsQA7XD",
+           "model": e("BOLNA_TTS_MODEL") or "eleven_v4_turbo"}
+    return {"provider": provider, "provider_config": cfg,
+            "stream": True, "buffer_size": 250, "audio_format": "wav"}
+
+
+def tts_options(language):
+    """Providers and models Bolna offers for a language: GET /api/v1/voice-config/tts."""
+    r = requests.get(f"{API}/api/v1/voice-config/tts", params={"language": language},
+                     headers=_headers(), timeout=20)
+    if r.status_code >= 300:
+        return {"ok": False, "status": r.status_code, "detail": r.text[:300]}
+    out = []
+    for p in r.json().get("providers", []):
+        if not p.get("is_supported", True):
+            continue
+        models = [{"id": m.get("id"), "model_id": m.get("model_id"),
+                   "name": m.get("display_name") or m.get("model_id")}
+                  for m in p.get("models", [])
+                  if m.get("is_supported", True) and not m.get("is_deprecated") and not m.get("is_test")]
+        if models:
+            out.append({"id": p.get("id"), "slug": p.get("slug"), "name": p.get("name") or p.get("slug"),
+                        "models": models})
+    return {"ok": True, "providers": out}
+
+
+def tts_voices(language, provider_id, model_id):
+    """Voices for one provider and model: GET /api/v1/voice-config/tts/voices."""
+    r = requests.get(f"{API}/api/v1/voice-config/tts/voices",
+                     params={"language": language, "provider_id": provider_id, "model_id": model_id,
+                             "page": 1, "page_size": 100},
+                     headers=_headers(), timeout=20)
+    if r.status_code >= 300:
+        return {"ok": False, "status": r.status_code, "detail": r.text[:300]}
+    body = r.json()
+    items = body.get("items") if isinstance(body, dict) else body
+    return {"ok": True, "voices": [
+        {"voice_id": v.get("voice_id"), "name": v.get("name"), "gender": v.get("gender"),
+         "accent": v.get("accent"), "preview_url": v.get("preview_url")} for v in (items or [])]}
+
+
 def agent_body(public_url, token, language="en", with_tools=True):
     tools_config = {
         "llm_agent": {"agent_type": "simple_llm_agent", "agent_flow_type": "streaming",
                       "llm_config": {"provider": LLM_PROVIDER(), "model": LLM_MODEL(),
                                      "max_tokens": 150, "temperature": 0.2}},
-        "synthesizer": {"provider": "elevenlabs",
-                        "provider_config": {"voice": "Angelica", "voice_id": "IkSv4tkouLJ6kYsQA7XD",
-                                            "model": "eleven_v4_turbo"},
-                        "stream": True, "buffer_size": 250, "audio_format": "wav"},
+        "synthesizer": synthesizer(),
         "transcriber": {"provider": "deepgram", "model": "nova-3", "language": language,
                         "stream": True, "encoding": "linear16", "sampling_rate": 16000,
                         "endpointing": 250},

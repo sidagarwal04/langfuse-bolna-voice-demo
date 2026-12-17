@@ -47,7 +47,7 @@ details summary{cursor:pointer;color:var(--yellow);font-weight:600;font-size:14p
   <a class="pill" href="/">Open the demo</a>
 </header>
 <main>
-  <p class="lead">Five steps, top to bottom. Only the browser demo? It already works with no setup: open the demo. Steps 2 to 5 are for real phone calls.</p>
+  <p class="lead">Six steps, top to bottom. Only the browser demo? It already works with no setup: open the demo. Steps 2 to 6 are for real phone calls.</p>
 
   <section class="step" id="s1">
     <h2><span class="num">1</span>Your keys <span class="status" id="st1"></span></h2>
@@ -77,8 +77,21 @@ details summary{cursor:pointer;color:var(--yellow);font-weight:600;font-size:14p
     <div class="row"><button id="prompts">Create prompts</button><span class="msg" id="m3"></span></div>
   </section>
 
+  <section class="step" id="sv">
+    <h2><span class="num">4</span>Pick a voice <span class="status" id="stv"></span></h2>
+    <p>Bolna lists the voices it can speak for a language. Pick one and it is used the next time you create the agent. Skip this to keep the default ElevenLabs voice.</p>
+    <div class="grid">
+      <label>Voice language<select id="vlang"><option value="en">English</option><option value="hi">Hindi</option><option value="kn">Kannada</option><option value="ta">Tamil</option><option value="bn">Bengali</option><option value="gu">Gujarati</option><option value="mr">Marathi</option></select></label>
+      <label>Provider<select id="vprov" disabled></select></label>
+      <label>Model<select id="vmodel" disabled></select></label>
+      <label>Voice<select id="vvoice" disabled></select></label>
+    </div>
+    <div class="row"><button class="ghost" id="vload">Load voices</button><button id="vsave" disabled>Use this voice</button><audio id="vplay" controls hidden></audio></div>
+    <p class="msg" id="mv"></p>
+  </section>
+
   <section class="step" id="s4">
-    <h2><span class="num">4</span>Bolna agent <span class="status" id="st4"></span></h2>
+    <h2><span class="num">5</span>Bolna agent <span class="status" id="st4"></span></h2>
     <p>Creates the clinic agent with the reschedule tool, pointed at your address from step 2. The address changes whenever the server restarts, so create the agent again after a restart.</p>
     <div class="grid"><label>Caller language<select id="lang"><option value="en">English</option><option value="hi">Hindi</option></select></label></div>
     <div class="row"><button id="agent">Create agent</button><span class="msg" id="m4"></span></div>
@@ -88,7 +101,7 @@ details summary{cursor:pointer;color:var(--yellow);font-weight:600;font-size:14p
   </section>
 
   <section class="step" id="s5">
-    <h2><span class="num">5</span>Place a test call <span class="status" id="st5"></span></h2>
+    <h2><span class="num">6</span>Place a test call <span class="status" id="st5"></span></h2>
     <p>Bolna calls this number. It uses whichever prompt is <code>production</code> in Langfuse right now. Then open the demo and tick Follow real Bolna calls.</p>
     <label>Your phone number with country code<input id="phone" placeholder="+919876543210"></label>
     <div class="row"><button id="call">Call me</button><a class="pill" href="/">Open the demo</a><span class="msg" id="m5"></span></div>
@@ -176,6 +189,44 @@ $("#call").onclick = async () => {
   const ok = r.ok;
   $("#m5").textContent = ok ? "Ringing. Prompt: " + r.prompt.name + " (version " + r.prompt.version + ")" : (r.error || r.detail);
   $("#m5").className = "msg" + (ok ? "" : " bad"); mark(5, ok, ok ? "Called" : "Failed", !ok);
+};
+let tts = [];
+const opt = (v, t) => `<option value="${v}">${t}</option>`;
+function fillModels() {
+  const p = tts.find(x => x.id === $("#vprov").value);
+  $("#vmodel").innerHTML = p ? p.models.map(m => opt(m.id, m.name)).join("") : ""; $("#vmodel").disabled = !p;
+}
+async function loadVoices() {
+  const p = tts.find(x => x.id === $("#vprov").value), mid = $("#vmodel").value;
+  if (!p || !mid) return;
+  $("#mv").textContent = "Loading voices..."; $("#mv").className = "msg";
+  const r = await (await fetch(`/api/setup/voices?language=${$("#vlang").value}&provider_id=${p.id}&model_id=${mid}`)).json();
+  if (r.error) { $("#mv").textContent = r.error; $("#mv").className = "msg bad"; return; }
+  $("#vvoice").innerHTML = r.voices.map(v => `<option value="${v.voice_id}" data-n="${v.name || ""}" data-p="${v.preview_url || ""}">${v.name || v.voice_id}${v.gender ? " (" + v.gender + (v.accent ? ", " + v.accent : "") + ")" : ""}</option>`).join("");
+  $("#vvoice").disabled = $("#vsave").disabled = !r.voices.length;
+  $("#mv").textContent = r.voices.length ? r.voices.length + " voices." : "No voices for this combination.";
+  previewVoice();
+}
+function previewVoice() {
+  const o = $("#vvoice").selectedOptions[0], a = $("#vplay");
+  a.hidden = !(o && o.dataset.p); if (!a.hidden) a.src = o.dataset.p;
+}
+$("#vload").onclick = async () => {
+  $("#mv").textContent = "Asking Bolna..."; $("#mv").className = "msg";
+  const r = await (await fetch("/api/setup/tts?language=" + $("#vlang").value)).json();
+  if (r.error) { $("#mv").textContent = r.error; $("#mv").className = "msg bad"; return; }
+  tts = r.providers;
+  $("#vprov").innerHTML = tts.map(p => opt(p.id, p.name)).join(""); $("#vprov").disabled = !tts.length;
+  fillModels(); loadVoices();
+};
+$("#vprov").onchange = () => { fillModels(); loadVoices(); };
+$("#vmodel").onchange = loadVoices;
+$("#vvoice").onchange = previewVoice;
+$("#vsave").onclick = async () => {
+  const p = tts.find(x => x.id === $("#vprov").value), m = p.models.find(x => x.id === $("#vmodel").value), o = $("#vvoice").selectedOptions[0];
+  const r = await post("/api/setup/voice", {provider: p.slug, model: m.model_id, voice_id: o.value, name: o.dataset.n});
+  $("#mv").textContent = r.ok ? `Saved: ${p.name}, ${m.name}, ${o.dataset.n || o.value}. ${r.note}` : r.error;
+  $("#mv").className = "msg" + (r.ok ? "" : " bad"); mark("v", r.ok, r.ok ? "Saved" : "", !r.ok);
 };
 refresh();
 </script>

@@ -134,3 +134,59 @@ class Greet(unittest.TestCase):
         call = server.get_call(cid, "browser", create=False)
         self.assertEqual([t["who"] for t in call.transcript], ["agent"])
         self.assertEqual(len(call.history), 1)
+
+
+class Voice(unittest.TestCase):
+    def setUp(self):
+        import os
+        self.env = {k: os.environ.pop(k, None) for k in
+                    ("BOLNA_TTS_PROVIDER", "BOLNA_TTS_MODEL", "BOLNA_TTS_VOICE_ID", "BOLNA_TTS_VOICE_NAME")}
+
+    def tearDown(self):
+        import os
+        for k, v in self.env.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
+
+    def test_default_voice_is_unchanged(self):
+        s = bolna.synthesizer()
+        self.assertEqual((s["provider"], s["provider_config"]["model"]), ("elevenlabs", "eleven_v4_turbo"))
+
+    def test_picked_voice_goes_into_the_agent(self):
+        import os
+        os.environ.update(BOLNA_TTS_PROVIDER="sarvam", BOLNA_TTS_MODEL="bulbul:v3",
+                          BOLNA_TTS_VOICE_ID="v1", BOLNA_TTS_VOICE_NAME="Meera")
+        syn = bolna.agent_body("https://x", "t")["agent_config"]["tasks"][0]["tools_config"]["synthesizer"]
+        self.assertEqual(syn["provider"], "sarvam")
+        self.assertEqual(syn["provider_config"], {"voice": "Meera", "voice_id": "v1", "model": "bulbul:v3"})
+
+    def test_options_and_voices_parse_bolna_shapes(self):
+        from unittest import mock
+        class R:
+            status_code = 200
+            def __init__(s, j): s._j = j
+            def json(s): return s._j
+        providers = {"providers": [
+            {"id": "p1", "name": "Sarvam", "slug": "sarvam", "is_supported": True, "models": [
+                {"id": "m1", "model_id": "bulbul:v3", "display_name": "Bulbul v3", "is_supported": True},
+                {"id": "m2", "model_id": "old", "is_deprecated": True}]},
+            {"id": "p2", "name": "Nope", "slug": "nope", "is_supported": False, "models": []}]}
+        voices = {"items": [{"voice_id": "v1", "name": "Meera", "gender": "female", "preview_url": "http://a"}]}
+        with mock.patch("app.bolna.requests.get", side_effect=[R(providers), R(voices)]) as g:
+            o = bolna.tts_options("kn")
+            v = bolna.tts_voices("kn", "p1", "m1")
+        self.assertEqual([p["slug"] for p in o["providers"]], ["sarvam"])
+        self.assertEqual([m["model_id"] for m in o["providers"][0]["models"]], ["bulbul:v3"])
+        self.assertEqual(v["voices"][0]["voice_id"], "v1")
+        self.assertEqual(g.call_args.kwargs["params"]["provider_id"], "p1")
+
+    def test_voice_endpoints_need_a_bolna_key_and_a_full_choice(self):
+        import os, server
+        c = server.app.test_client()
+        key = os.environ.pop("BOLNA_API_KEY", None)
+        try:
+            self.assertEqual(c.get("/api/setup/tts").status_code, 400)
+        finally:
+            if key: os.environ["BOLNA_API_KEY"] = key
+        self.assertEqual(c.post("/api/setup/voice", json={"provider": "x"}).status_code, 400)

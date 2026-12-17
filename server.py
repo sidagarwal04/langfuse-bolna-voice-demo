@@ -311,6 +311,33 @@ def setup_agent():
                     "function": bolna.function_def(url, tool_token())})
 
 
+@app.get("/api/setup/tts")
+def setup_tts():
+    if not have("BOLNA_API_KEY"):
+        return jsonify({"error": "Save your Bolna key first (step 1)."}), 400
+    res = bolna.tts_options(request.args.get("language", "en"))
+    return jsonify(res) if res["ok"] else (jsonify({"error": f"Bolna said {res['status']}: {res['detail']}"}), 502)
+
+
+@app.get("/api/setup/voices")
+def setup_voices():
+    if not have("BOLNA_API_KEY"):
+        return jsonify({"error": "Save your Bolna key first (step 1)."}), 400
+    a = request.args
+    res = bolna.tts_voices(a.get("language", "en"), a.get("provider_id", ""), a.get("model_id", ""))
+    return jsonify(res) if res["ok"] else (jsonify({"error": f"Bolna said {res['status']}: {res['detail']}"}), 502)
+
+
+@app.post("/api/setup/voice")
+def setup_voice():
+    d = request.get_json(force=True)
+    if not (d.get("provider") and d.get("model") and d.get("voice_id")):
+        return jsonify({"error": "Pick a provider, a model and a voice."}), 400
+    envfile.upsert({"BOLNA_TTS_PROVIDER": d["provider"], "BOLNA_TTS_MODEL": d["model"],
+                    "BOLNA_TTS_VOICE_ID": d["voice_id"], "BOLNA_TTS_VOICE_NAME": d.get("name") or d["voice_id"]})
+    return jsonify({"saved": True, "note": "Create the agent again (below) to use this voice."})
+
+
 @app.get("/api/setup/function")
 def setup_function():
     url = tunnel.public_url() or "https://your-address.trycloudflare.com"
