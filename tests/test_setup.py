@@ -231,3 +231,16 @@ class Languages(unittest.TestCase):
         b = bolna.agent_body("https://x", "t", "hi")["agent_config"]
         self.assertIn("नमस्ते", b["agent_welcome_message"])
         self.assertIn("Speak only in Hindi", bolna.agent_body("https://x", "t", "hi")["agent_prompts"]["task_1"]["system_prompt"])
+
+
+class Token(unittest.TestCase):
+    def test_placeholder_token_is_replaced(self):
+        import os, server
+        for bad in ("change-me", "change_me", "CHANGE_ME", ""):
+            os.environ["TOOL_TOKEN"] = bad
+            t = server.tool_token()
+            self.assertNotIn("change", t.lower())
+            self.assertGreaterEqual(len(t), 16)
+        keep = "abc123def456abc123def456"
+        os.environ["TOOL_TOKEN"] = keep
+        self.assertEqual(server.tool_token(), keep)

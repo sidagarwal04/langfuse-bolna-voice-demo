@@ -219,7 +219,8 @@ def have(name):
 
 
 def tool_token():
-    if not os.getenv("TOOL_TOKEN") or os.getenv("TOOL_TOKEN") == "change-me":
+    t = os.getenv("TOOL_TOKEN") or ""
+    if not t or "change" in t.lower():  # empty, or the placeholder copied from .env.example
         envfile.upsert({"TOOL_TOKEN": uuid.uuid4().hex[:24]})
     return os.getenv("TOOL_TOKEN")
 
@@ -361,6 +362,7 @@ def setup_call():
 
 if __name__ == "__main__":
     port = int(os.getenv("PORT", "8080"))
+    tool_token()  # replaces an empty or placeholder TOOL_TOKEN with a real one before anything uses it
     tunnel.start(port)
     page = "setup" if not (tracer.enabled and have("BOLNA_AGENT_ID")) else ""
     url = f"http://localhost:{port}/{page}"
