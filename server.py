@@ -1,4 +1,4 @@
-"""Voice AI Mixer demo server.
+"""Voice agent demo server: Bolna + Langfuse.
 
   /                    the demo UI (browser mic caller, dashboard view, trace view)
   /tool/reschedule     the custom function Bolna calls mid-call

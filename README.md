@@ -1,6 +1,6 @@
 # Your voice agent is lying to you
 
-A 10 minute live demo for the Voice AI Mixer (Bengaluru, 19 Dec 2026). A Bolna voice agent moves a clinic appointment. Every call ends as `completed` with zero errors, and the wrong day gets booked. Langfuse shows why, and a prompt label fixes it with no redeploy.
+A 10 minute live demo of how a voice agent can fail silently, and how Langfuse shows it. A Bolna voice agent moves a clinic appointment. Every call ends as `completed` with zero errors, and the wrong day gets booked. Langfuse shows why, and a prompt label fixes it with no redeploy.
 
 ## The bug in one paragraph
 
@@ -23,7 +23,7 @@ python server.py
 4. **Bolna agent.** One button creates the agent with the reschedule tool and the webhook, both pointed at your tunnel.
 5. **Test call.** Type your number, press Call me.
 
-No keys at all? Open **http://localhost:8080** directly. The demo runs with a simulated model and a local trace view, so you can rehearse anywhere. The header shows `Model simulated` and `Langfuse off (local view)` so nobody is misled. Pin the date for rehearsals with `DEMO_TODAY=2026-12-19`.
+No keys at all? Open **http://localhost:8080** directly. The demo runs with a simulated model and a local trace view, so you can rehearse anywhere. The header shows `Model simulated` and `Langfuse off (local view)` so nobody is misled. To rehearse with fixed dates, set `DEMO_TODAY` to any day, for example `DEMO_TODAY=2026-12-19`.
 
 Good to know:
 - The free tunnel address changes every time the server restarts. The page tells you when the agent points at an old address, and "Create agent again" fixes it. On the day, start the server once before you rehearse and leave it running.
