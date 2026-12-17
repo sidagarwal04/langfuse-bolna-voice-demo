@@ -171,6 +171,7 @@ async function sendTurn(text) {
   try { r = await api("/api/turn", {call_id: callId, text, lang: curLang}); }
   catch (e) { busy = false; $("#hint").textContent = "Something went wrong: " + e.message; afterSpeech(); return; }
   busy = false;
+  if (!callId) return;  // the call was ended while the model was thinking
   bubble("agent", r.reply);
   lastCall = r.call; render();
   $("#p-model").textContent = r.model;
@@ -262,10 +263,20 @@ function stopRec() {
   if (rec) { rec.onend = null; try { rec.stop(); } catch (e) {} rec = null; } }
 
 async function endCall() {
-  micOn = false; stopRec(); speechSynthesis.cancel && speechSynthesis.cancel();
-  const r = await api("/api/call/end", {call_id: callId});
-  lastCall = r; callId = null; setActive(false); render();
+  // End the call on screen first, so the button always works. Then tell the server.
+  const id = callId;
+  micOn = false; busy = false; speaking = false; stopRec(); liveBubble("");
+  try { speechSynthesis.cancel(); } catch (e) {}
+  callId = null; setActive(false);
   $("#hint").textContent = "Call ended.";
+  if (!id) return;
+  try {
+    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 10000);
+    const r = await (await fetch("/api/call/end", {method: "POST", headers: {"content-type": "application/json"},
+      body: JSON.stringify({call_id: id}), signal: ctl.signal})).json();
+    if (r && r.transcript) { lastCall = r; render(); }
+    else if (r && r.error) $("#hint").textContent = "Call ended here. The server said: " + r.error;
+  } catch (e) { $("#hint").textContent = "Call ended here, but the server did not confirm (" + e.message + ")."; }
 }
 
 function render() {

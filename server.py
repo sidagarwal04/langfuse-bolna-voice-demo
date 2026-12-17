@@ -149,7 +149,7 @@ def finish_call(call, payload):
             span.update(output={"transcript": text},
                         metadata={k: v for k, v in call.bolna.items() if k != "id"} or None)
         tracer.score(call, "bolna_status_completed", 1, comment="what the dashboard shows")
-    tracer.flush()
+    threading.Thread(target=tracer.flush, daemon=True).start()  # never make the caller wait on Langfuse
 
 
 # ---------- Bolna: custom function and webhook ----------
