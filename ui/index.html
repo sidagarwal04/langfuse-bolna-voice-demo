@@ -76,11 +76,12 @@ a{color:var(--yellow)}
     <p class="sub">Speak, or type if your browser has no speech support.</p>
     <label class="lbl" for="lang">Conversation language</label>
     <select id="lang" aria-label="Conversation language">
+      <option value="auto">Auto: Hindi or English</option>
       <option value="en-IN">English (India)</option>
       <option value="hi-IN">Hindi</option>
       <option value="kn-IN">Kannada</option>
     </select>
-    <p class="sub" id="langnote">One setting for both sides: what the mic listens for, and the language Maya replies and speaks in. Speak in the language you pick.</p>
+    <p class="sub" id="langnote">One setting for both sides: what the mic listens for, and the language Maya replies and speaks in. Auto listens for Hindi and English together and answers in the language you spoke. For Kannada, pick Kannada.</p>
     <div class="kv">
       <button id="start">Start call</button>
       <button class="ghost" id="end" disabled>End call</button>
@@ -166,7 +167,8 @@ async function sendTurn(text) {
   bubble("caller", text);
   $("#hint").textContent = "Agent is thinking...";
   let r;
-  try { r = await api("/api/turn", {call_id: callId, text, lang: $("#lang").value}); }
+  curLang = turnLang(text);
+  try { r = await api("/api/turn", {call_id: callId, text, lang: curLang}); }
   catch (e) { busy = false; $("#hint").textContent = "Something went wrong: " + e.message; afterSpeech(); return; }
   busy = false;
   bubble("agent", r.reply);
@@ -182,13 +184,20 @@ async function greetFirst() {
   if (greeted || !callId) return startRec();
   greeted = true; busy = true; stopRec();
   let r;
-  try { r = await api("/api/call/greet", {call_id: callId, lang: $("#lang").value}); }
+  curLang = $("#lang").value === "auto" ? "en-IN" : $("#lang").value;
+  try { r = await api("/api/call/greet", {call_id: callId, lang: curLang}); }
   catch (e) { busy = false; return startRec(); }
   busy = false;
   bubble("agent", r.reply);
   speak(r.reply);
 }
 
+let curLang = "en-IN";
+function turnLang(text) {  // Auto: Devanagari means Hindi, Kannada script means Kannada, anything else English
+  const v = $("#lang").value;
+  if (v !== "auto") return v;
+  return /[\u0900-\u097F]/.test(text) ? "hi-IN" : /[\u0C80-\u0CFF]/.test(text) ? "kn-IN" : "en-IN";
+}
 const FEMALE = /female|woman|samantha|karen|moira|tessa|veena|lekha|soumya|heera|swara|neerja|sapna|kalpana|zira|susan|victoria|fiona|serena|allison|ava|nicky|google (हिन्दी|hindi)/i;
 const MALE = /\bmale\b|rishi|hemant|ravi|prabhat|madhur|gagan|daniel|alex|fred|david|mark|thomas|oliver|aaron|arthur|rishi/i;
 function femaleVoice(lang) {
@@ -202,7 +211,7 @@ if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = () => {};
 function speak(text) {
   if (!$("#voice").checked || !("speechSynthesis" in window)) return afterSpeech();
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = $("#lang").value;
+  u.lang = curLang;
   const fv = femaleVoice(u.lang);
   let set = false;
   if (fv) { try { u.voice = fv; u.lang = fv.lang; u.pitch = 1; set = true; } catch (e) {} }
@@ -235,7 +244,7 @@ function startRec() {
     sent = true; clearTimeout(timer); liveBubble("");
     const t = text; stopRec(); micOn && sendTurn(t);
   };
-  rec = new SR(); rec.lang = $("#lang").value; rec.interimResults = true; rec.maxAlternatives = 1;
+  rec = new SR(); rec.lang = $("#lang").value === "auto" ? "hi-IN" : $("#lang").value; rec.interimResults = true; rec.maxAlternatives = 1;
   rec.onresult = e => {
     if (sent || !micOn) return;
     text = Array.from(e.results).map(r => r[0].transcript).join(" ").replace(/\s+/g, " ").trim();
