@@ -172,7 +172,7 @@ async function loadState() {
   sttOn = !!s.stt;
   if (sttOn) {
     $("#lang").querySelector('option[value="auto"]').textContent = "Auto: Hindi, Kannada or English";
-    $("#langnote").textContent = "One setting for both sides. Auto detects Hindi, Kannada or English from your voice (Sarvam) and Maya answers in the language you spoke.";
+    $("#langnote").textContent = "One setting for both sides. Auto detects Hindi, Kannada or English from your voice (Sarvam). Maya waits for you to speak, then greets and answers in your language.";
   }
   $("#promote").textContent = s.prompt.name === "Fixed" ? "Back to Original prompt" : "Promote Fixed prompt";
   $("#promote").dataset.to = s.prompt.name === "Fixed" ? "original" : "fixed";
@@ -213,6 +213,7 @@ async function startCall() {
 async function sendTurn(text) {
   text = (text || "").trim();
   if (!text || !callId || busy) return;
+  awaitFirst = false;
   busy = true; stopRec();
   bubble("caller", text);
   $("#hint").textContent = "Agent is thinking...";
@@ -229,10 +230,25 @@ async function sendTurn(text) {
   speak(r.reply);
 }
 
-let greeted = false;
+let greeted = false, awaitFirst = false;
+async function openIn(lang, heardText) {  // first words heard: show them, then greet in the detected language
+  awaitFirst = false; greeted = true; busy = true; stopRec();
+  bubble("caller", heardText);
+  curLang = lang;
+  let r;
+  try { r = await api("/api/call/greet", {call_id: callId, lang}); }
+  catch (e) { busy = false; return startRec(); }
+  busy = false;
+  bubble("agent", r.reply);
+  speak(r.reply);
+}
 async function greetFirst() {
   // The agent opens the call, like a real phone agent, then starts listening.
   if (greeted || !callId) return startRec();
+  if ($("#lang").value === "auto" && sttOn) {  // Auto with Sarvam: wait for the caller, detect the language, then greet in it
+    awaitFirst = true; $("#hint").textContent = "Say anything. Maya greets you in your language.";
+    return startRec();
+  }
   greeted = true; busy = true; stopRec();
   let r;
   curLang = $("#lang").value === "auto" ? "en-IN" : $("#lang").value;
@@ -318,6 +334,7 @@ async function transcribe(blob) {
   if (r.error) { $("#hint").textContent = "Speech service: " + r.error; setTimeout(() => micOn && callId && startRec(), 1500); return; }
   const text = (r.transcript || "").trim();
   if (!text) return startRec();
+  if (awaitFirst) return openIn(langFromCode(r.language_code) || "en-IN", text);
   heardLang = langFromCode(r.language_code);
   sendTurn(text);
 }
