@@ -25,6 +25,7 @@ tracer = Tracer()
 model = pick_model()
 CALLS = {}
 CALLS_LOCK = threading.Lock()
+WEB = {}  # the last web call minted from the demo page: when, and whether Langfuse was switched on for it
 
 
 def get_call(call_id, mode, create=True):
@@ -32,6 +33,9 @@ def get_call(call_id, mode, create=True):
         call = CALLS.get(call_id)
         if call is None and create:
             call = agent.start_call(tracer, call_id, mode)
+            if mode == "bolna" and WEB.get("t") and not WEB.get("used") and time.time() - WEB["t"] < 1800:
+                call.record = WEB["record"]  # the first Bolna call after a web call started from the demo page
+                WEB["used"] = True
             CALLS[call_id] = call
         return call
 
@@ -70,6 +74,7 @@ def state():
         "langfuse": tracer.enabled,
         "model": model.name,
         "stt": have("SARVAM_API_KEY"),
+        "web": have("BOLNA_API_KEY") and have("BOLNA_AGENT_ID"),
         "today": today().strftime("%A, %d %B %Y"),
     })
 
@@ -96,6 +101,61 @@ def stt():
         return jsonify({"error": f"Sarvam said {r.status_code}: {r.text[:200]}"}), 502
     j = r.json()
     return jsonify({"transcript": (j.get("transcript") or "").strip(), "language_code": j.get("language_code")})
+
+
+WEBCALL_SDK = os.getenv("BOLNA_WEBCALL_SDK") or "https://cdn.jsdelivr.net/gh/bolna-ai/web-call@v3.0.0/dist/bolna-web-call.min.js"
+WEB_LANGS = {"en", "hi", "kn"}
+
+
+def web_ready():
+    return have("BOLNA_API_KEY") and have("BOLNA_AGENT_ID")
+
+
+@app.get("/api/web/info")
+def web_info():
+    """What the Bolna agent is set to right now, read from the dashboard (brain, voice, ears)."""
+    if not web_ready():
+        return jsonify({"ready": False}), 200
+    agent_json = bolna.get_agent(os.getenv("BOLNA_AGENT_ID"))
+    found = bolna.dashboard_settings(agent_json)
+    return jsonify({"ready": True, "sdk": WEBCALL_SDK,
+                    "settings": bolna.summarize(found) if found else None})
+
+
+@app.post("/api/web/session")
+def web_session():
+    """Mints a short-lived session for the browser SDK. Your Bolna key never reaches the page."""
+    if not web_ready():
+        return jsonify({"error": "Create the Bolna agent first (setup page)."}), 400
+    ud = (request.get_json(silent=True) or {}).get("user_data") or {}
+    text, name, version, _ = promptstore.active(tracer)
+    body = {"agent_id": os.getenv("BOLNA_AGENT_ID"),
+            "user_data": {"rules": text, "prompt_version": str(version)}}
+    if ud.get("lang") in WEB_LANGS:
+        body["agent_data"] = {"language": ud["lang"]}
+    try:
+        r = requests.post(f"{bolna.API}/web-call/session", json=body, headers=bolna._headers(), timeout=30)
+    except requests.RequestException as exc:
+        return jsonify({"error": f"Could not reach Bolna: {type(exc).__name__}"}), 502
+    if r.status_code < 300:
+        WEB.clear()
+        WEB.update(t=time.time(), record=bool(ud.get("lf", True)), used=False)
+    try:
+        payload = r.json()
+    except ValueError:
+        payload = {"error": r.text[:300]}
+    return jsonify(payload), r.status_code
+
+
+@app.get("/api/web/call")
+def web_call():
+    """The server-side record of the web call just placed (it exists once Bolna first calls our tool or webhook)."""
+    t = WEB.get("t")
+    with CALLS_LOCK:
+        items = [c for c in CALLS.values() if c.mode == "bolna" and t and c.created >= t - 1]
+    if not items:
+        return jsonify({"call": None})
+    return jsonify({"call": json.loads(json.dumps(view(max(items, key=lambda c: c.created)), default=str))})
 
 
 @app.get("/api/calls")
@@ -177,6 +237,11 @@ def finish_call(call, payload):
         call.bolna = {k: payload.get(k) for k in
                       ("id", "status", "conversation_duration", "total_cost",
                        "cost_breakdown", "latency_data") if payload.get(k) is not None}
+        if isinstance(payload.get("transcript"), str) and not call.transcript:
+            for line in payload["transcript"].splitlines():  # "assistant: ..." / "user: ..."
+                who, _, said = line.partition(":")
+                if who.strip() in ("assistant", "user") and said.strip():
+                    call.transcript.append({"who": "agent" if who.strip() == "assistant" else "caller", "text": said.strip()})
         text = payload.get("transcript") or "\n".join(
             f"{'assistant' if t['who'] == 'agent' else 'user'}: {t['text']}" for t in call.transcript)
         with tracer.span(call, "bolna call completed", as_type="span",

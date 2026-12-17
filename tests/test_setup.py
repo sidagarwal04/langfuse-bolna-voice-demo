@@ -2,6 +2,7 @@ import os
 import pathlib
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -435,3 +436,77 @@ class SmallTalk(unittest.TestCase):
 def i18n_say(lang, key):
     from app import i18n
     return i18n.say(lang, key)
+
+
+class WebCall(unittest.TestCase):
+    def setUp(self):
+        self.c = server.app.test_client()
+        self.env = mock.patch.dict(os.environ, {"BOLNA_API_KEY": "bn-test", "BOLNA_AGENT_ID": "agent-1"})
+        self.env.start()
+        server.WEB.clear()
+
+    def tearDown(self):
+        self.env.stop()
+
+    def test_needs_the_agent_first(self):
+        with mock.patch.dict(os.environ, {"BOLNA_AGENT_ID": ""}):
+            self.assertEqual(self.c.post("/api/web/session", json={}).status_code, 400)
+
+    def test_session_is_minted_with_the_active_prompt_and_language(self):
+        seen = {}
+
+        class R:
+            status_code = 200
+            text = "{}"
+            def json(self): return {"session": "abc"}
+
+        def post(url, json=None, headers=None, timeout=None):
+            seen.update(url=url, body=json, auth=headers["Authorization"])
+            return R()
+
+        with mock.patch.object(server.requests, "post", post):
+            r = self.c.post("/api/web/session", json={"user_data": {"lang": "hi", "lf": False}})
+        self.assertEqual(r.get_json(), {"session": "abc"})
+        self.assertTrue(seen["url"].endswith("/web-call/session"))
+        self.assertEqual(seen["auth"], "Bearer bn-test")
+        self.assertEqual(seen["body"]["agent_id"], "agent-1")
+        self.assertEqual(seen["body"]["agent_data"], {"language": "hi"})
+        self.assertIn("Maya", seen["body"]["user_data"]["rules"])
+        self.assertIn(seen["body"]["user_data"]["prompt_version"], ("1", "2"))
+        self.assertFalse(server.WEB["record"])
+
+    def test_default_language_sends_no_agent_data_and_bolna_errors_pass_through(self):
+        class R:
+            status_code = 400
+            text = "bad"
+            def json(self): return {"message": "language not configured"}
+
+        sent = []
+        with mock.patch.object(server.requests, "post", lambda *a, **k: sent.append(k["json"]) or R()):
+            r = self.c.post("/api/web/session", json={"user_data": {"lang": ""}})
+        self.assertNotIn("agent_data", sent[0])
+        self.assertEqual((r.status_code, r.get_json()["message"]), (400, "language not configured"))
+        self.assertNotIn("t", server.WEB)  # a failed mint does not arm the recording flag
+
+    def test_info_reads_brain_voice_and_ears_from_the_dashboard(self):
+        agent = {"agent_config": {"tasks": [{"tools_config": {
+            "llm_agent": {"llm_config": {"provider": "bolna", "model": "Gemma 4 26B"}},
+            "synthesizer": {"provider": "sarvam", "provider_config": {"voice": "Priya"}},
+            "transcriber": {"provider": "sarvam", "model": "saaras:v4"}}}]}}
+        with mock.patch.object(server.bolna, "get_agent", return_value=agent):
+            i = self.c.get("/api/web/info").get_json()
+        self.assertEqual(i["settings"]["llm"], "bolna / Gemma 4 26B")
+        self.assertEqual(i["settings"]["transcriber"], "sarvam / saaras:v4")
+
+    def test_first_bolna_call_after_a_web_session_follows_the_page_switch(self):
+        server.WEB.update(t=time.time(), record=False, used=False)
+        a = server.get_call("web-x1", "bolna")
+        b = server.get_call("web-x2", "bolna")
+        self.assertFalse(a.record)
+        self.assertTrue(b.record)  # one web call, one flag: a later phone call is traced as usual
+        self.assertEqual(self.c.get("/api/web/call").get_json()["call"]["id"], "web-x2")
+
+    def test_webhook_transcript_text_becomes_the_dashboard_transcript(self):
+        call = server.get_call("web-x3", "bolna")
+        server.finish_call(call, {"status": "completed", "transcript": "assistant: Hello\nuser: kal\nassistant: Done"})
+        self.assertEqual([t["who"] for t in call.transcript], ["agent", "caller", "agent"])

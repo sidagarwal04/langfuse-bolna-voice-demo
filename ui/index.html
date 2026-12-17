@@ -74,6 +74,13 @@ a{color:var(--yellow)}
 #p-lf-pill.can{cursor:pointer}
 #p-lf-pill.off{border-color:var(--warn)}
 #p-lf-pill.off b{color:var(--warn)}
+.seg{display:flex;gap:0;margin:2px 0 10px}
+.seg button{background:transparent;color:var(--soft);border:1px solid var(--line);border-radius:0;padding:7px 14px;font-size:14px}
+.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0;border-left:0}
+.seg button.on{background:var(--yellow);color:var(--ink);border-color:var(--yellow)}
+.wset{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px;color:var(--soft);margin:6px 0 12px}
+.wset b{color:var(--mute);font-weight:600;text-transform:uppercase;font-size:12px;letter-spacing:.04em}
+.wstate{min-height:22px;color:var(--soft);font-size:14px;margin-top:10px}
 .blind{border:1px dashed var(--warn);border-radius:6px;padding:16px;color:var(--soft);font-size:15px;line-height:1.5}
 .blind b{color:var(--warn)}
 </style>
@@ -103,7 +110,23 @@ a{color:var(--yellow)}
 <main>
   <section class="card" id="caller">
     <h2>CALLER</h2>
-    <p class="sub">Speak, or type if your browser has no speech support.</p>
+        <div class="seg"><button id="m-web">Bolna web call</button><button id="m-local">Practice here</button></div>
+    <div id="webbox">
+      <p class="sub">A live call with your Bolna agent, right in this tab. Its brain, ears and voice are whatever is set in the Bolna dashboard, so change them there and the next call uses them.</p>
+      <div class="wset" id="wset"><b>Brain</b><span>...</span><b>Ears</b><span>...</span><b>Voice</b><span>...</span></div>
+      <label class="lbl" for="wlang">Start the call in</label>
+      <select id="wlang" aria-label="Start the call in">
+        <option value="">The agent's default language</option>
+        <option value="en">English</option>
+        <option value="hi">Hindi</option>
+        <option value="kn">Kannada</option>
+      </select>
+      <p class="sub" id="wlangnote">Other languages work once they are added under Languages &amp; Voice in the Bolna dashboard.</p>
+      <div class="kv"><button id="wstart">Start web call</button><button class="ghost" id="wend" disabled>End call</button></div>
+      <div class="wstate" id="wstate"></div>
+    </div>
+    <div id="localbox" hidden>
+    <p class="sub">A scripted practice call in this page. Speak, or type if your browser has no speech support.</p>
     <label class="lbl" for="lang">Conversation language</label>
     <select id="lang" aria-label="Conversation language">
       <option value="auto">Auto: Hindi or English</option>
@@ -121,6 +144,7 @@ a{color:var(--yellow)}
     <div class="hint" id="hint"></div>
     <div class="chat" id="chat"></div>
     <div class="kv" style="flex-wrap:nowrap"><input type="text" id="typed" placeholder="Or type what the caller says" disabled><button id="send" disabled>Send</button></div>
+    </div>
   </section>
 
   <section class="card" id="dash">
@@ -156,15 +180,18 @@ async function api(path, body) {
   return r.json();
 }
 
-let lfOn = null, lfKeys = false, callId = null, micOn = false, speaking = false, busy = false, lastCall = null, lightsOn = false, rec = null;
+let wT = 0, mode = null, webOn = false, wcall = null, wActive = false, wWaiting = false, webInfo = null, lastState = null, lfOn = null, lfKeys = false, callId = null, micOn = false, speaking = false, busy = false, lastCall = null, lightsOn = false, rec = null;
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 async function loadState() {
   const s = await api("/api/state");
+  lastState = s;
+  webOn = !!s.web;
   $("#p-name").textContent = s.prompt.name;
   $("#pd-text").textContent = s.prompt.text || "";
   $("#pd-title").textContent = "Prompt " + s.prompt.name + " (version " + s.prompt.version + "): what Maya is told at the start of every call";
-  $("#p-model").textContent = s.model;
+  if (mode === null) setMode(webOn ? "web" : "local");
+  renderModel();
   lfKeys = !!s.langfuse;
   if (lfOn === null) lfOn = !lfKeys || s.prompt.name !== "Original" || /[?&]langfuse=on/.test(location.search);
   renderLfPill();
@@ -177,6 +204,73 @@ async function loadState() {
   $("#promote").textContent = s.prompt.name === "Fixed" ? "Back to Original prompt" : "Promote Fixed prompt";
   $("#promote").dataset.to = s.prompt.name === "Fixed" ? "original" : "fixed";
 }
+
+function renderModel() {
+  const web = mode === "web";
+  $("#p-model").textContent = web ? "set in the Bolna dashboard" : (lastState ? lastState.model : "...");
+}
+
+async function setMode(m) {
+  if (m === "web" && !webOn) m = "local";
+  mode = m;
+  $("#m-web").classList.toggle("on", m === "web"); $("#m-local").classList.toggle("on", m === "local");
+  $("#m-web").disabled = !webOn; $("#m-web").title = webOn ? "" : "Create the Bolna agent on the setup page first";
+  $("#webbox").hidden = m !== "web"; $("#localbox").hidden = m !== "local";
+  renderModel();
+  if (m === "web") loadWebInfo();
+}
+
+async function loadWebInfo() {
+  let i;
+  try { i = await api("/api/web/info"); } catch (e) { return; }
+  webInfo = i;
+  const set = i.settings;
+  $("#wset").innerHTML = set
+    ? `<b>Brain</b><span>${esc(set.llm)}</span><b>Ears</b><span>${esc(set.transcriber)}</span><b>Voice</b><span>${esc(set.voice)}</span>`
+    : `<b>Brain</b><span>read from Bolna when the call starts</span>`;
+  if (i.sdk && !window.BolnaWebCall) loadSdk(i.sdk).catch(() => {});  // ready before the click, so the browser lets the mic open
+}
+
+function loadSdk(url) {
+  return new Promise((ok, bad) => {
+    if (window.BolnaWebCall) return ok();
+    const t = document.createElement("script"); t.src = url; t.onload = ok;
+    t.onerror = () => bad(new Error("Could not load the Bolna web call script from the CDN."));
+    document.head.appendChild(t);
+  });
+}
+
+function wmsg(t) { $("#wstate").textContent = t; }
+
+async function webStart() {
+  if (wActive) return;
+  $("#wstart").disabled = true; wmsg("Connecting to your Bolna agent...");
+  lastCall = null; render();
+  try {
+    if (!window.BolnaWebCall) await loadSdk((webInfo && webInfo.sdk) || "");
+    wcall = new window.BolnaWebCall({sessionUrl: "/api/web/session"});
+    wcall.on("call-start", () => { wActive = true; wWaiting = true; wT = Date.now(); $("#wend").disabled = false; wmsg("Connected. Talk to Maya. She speaks first."); });
+    wcall.on("call-end", e => { wActive = false; $("#wend").disabled = true; $("#wstart").disabled = false;
+      wmsg("Call ended" + (e && e.reason ? " (" + e.reason + ")" : "") + ". Waiting for Bolna's report of the call..."); });
+    wcall.on("error", e => { wActive = false; wWaiting = false; $("#wend").disabled = true; $("#wstart").disabled = false;
+      wmsg("Bolna said: " + ((e && (e.message || e.code)) || "something went wrong") + (e && e.scope === "customer" ? " (your account's call limit)" : "")); });
+    await wcall.start({userData: {lang: $("#wlang").value, lf: !lfKeys || lfOn}});
+  } catch (e) {
+    wActive = false; $("#wstart").disabled = false; $("#wend").disabled = true;
+    wmsg("Could not start the call: " + (e && e.message ? e.message : e));
+  }
+}
+
+function webEnd() { try { wcall && wcall.stop(); } catch (e) {} }
+
+setInterval(async () => {  // follow the web call through our own server: tool requests, then Bolna's webhook
+  if (mode !== "web" || !wWaiting) return;
+  if (Date.now() - wT > 600000) { wWaiting = false; return; }
+  let r; try { r = await api("/api/web/call"); } catch (e) { return; }
+  if (!r.call) return;
+  lastCall = r.call; render();
+  if (r.call.status === "completed") { wWaiting = false; wmsg("Call finished. Transcript and trace are on the right."); }
+}, 1500);
 
 function renderLfPill() {
   const pill = $("#p-lf-pill");
@@ -484,6 +578,10 @@ $("#p-btn").onclick = () => $("#promptdlg").showModal();
 $("#pd-close").onclick = () => $("#promptdlg").close();
 $("#promptdlg").addEventListener("click", e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 $("#lights").onclick = () => { lightsOn = !lightsOn; renderTrace(); };
+$("#m-web").onclick = () => setMode("web");
+$("#m-local").onclick = () => setMode("local");
+$("#wstart").onclick = webStart;
+$("#wend").onclick = webEnd;
 $("#p-lf-pill").onclick = () => { if (!lfKeys) return; lfOn = !lfOn; renderLfPill(); };
 $("#p-lf-pill").onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#p-lf-pill").click(); } };
 let promoteTo = null;
