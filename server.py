@@ -135,7 +135,8 @@ def address_check(agent_json):
     if not url:
         st = tunnel.status()
         if st.get("state") == "starting":
-            return {"ok": False, "problem": "starting", "detail": "The tunnel is still starting. This page will check again in a few seconds."}
+            why = f" ({st['note']})" if st.get("note") else ""
+            return {"ok": False, "problem": "starting", "detail": f"The tunnel is still starting{why}. This page will check again in a few seconds."}
         if os.getenv("DEMO_NO_TUNNEL") == "1":
             return {"ok": False, "problem": "no_tunnel", "detail": "The tunnel is switched off (DEMO_NO_TUNNEL). Remove it, or set PUBLIC_URL in .env."}
         return {"ok": False, "problem": "no_tunnel",
@@ -173,6 +174,11 @@ def web_session():
     if not web_ready():
         return jsonify({"error": "Create the Bolna agent first (setup page)."}), 400
     ud = (request.get_json(silent=True) or {}).get("user_data") or {}
+    deadline = time.time() + 75  # the tunnel's DNS wait plus a fallback tunnel, if it comes to that
+    while not tunnel.public_url() and tunnel.status().get("state") == "starting" and time.time() < deadline:
+        time.sleep(1)
+    if not tunnel.public_url() and tunnel.status().get("state") == "starting":
+        return jsonify({"error": "The public address is not live yet, so Maya could not book anything. Try again in a minute."}), 503
     ensure_pointed()  # fixes itself if the tunnel address changed since the agent was made
     text, name, version, _ = promptstore.active(tracer)
     body = {"agent_id": os.getenv("BOLNA_AGENT_ID"),
@@ -320,6 +326,12 @@ def finish_call(call, payload):
 
 # ---------- Bolna: custom function and webhook ----------
 
+def real_id(value):
+    """A call id Bolna filled in, or None for its placeholders ("None", "null", an unfilled variable)."""
+    s = str(value or "").strip()
+    return None if s.lower() in ("", "none", "null", "undefined") or "{" in s or "%(" in s else s
+
+
 def authorized():
     token = tool_token()
     return request.headers.get("Authorization", "") in (f"Bearer {token}", token)
@@ -332,7 +344,10 @@ def tool_reschedule():
         return jsonify({"error": "unauthorized"}), 401
     body = request.get_json(force=True, silent=True) or {}
     note_event("tool", str(body.get("date_text", ""))[:60])
-    call_id = str(body.get("call_sid") or body.get("call_id") or f"bolna-{uuid.uuid4().hex[:8]}")
+    call_id = real_id(body.get("call_sid")) or real_id(body.get("call_id"))
+    if not call_id:  # web calls have no call_sid: Bolna sends "None". One id per web call keeps its turns together.
+        recent_web = WEB.get("t") and time.time() - WEB["t"] < 1800
+        call_id = WEB.setdefault("id", f"web-{uuid.uuid4().hex[:8]}") if recent_web else f"bolna-{uuid.uuid4().hex[:8]}"
     call = get_call(call_id, "bolna")
     if body.get("prompt_version") and call.mode == "bolna":
         call.prompt_name = {"1": "Original", "2": "Fixed"}.get(str(body["prompt_version"]), call.prompt_name)
@@ -361,7 +376,10 @@ def bolna_webhook():
     if call is None:
         call = get_call(str(payload.get("id") or f"bolna-{uuid.uuid4().hex[:8]}"), "bolna")
     if status == "completed":
-        finish_call(call, payload)
+        # Bolna gives up on a webhook after 10 seconds; never let Langfuse make it wait that long.
+        t = threading.Thread(target=finish_call, args=(call, payload), daemon=True)
+        t.start()
+        t.join(timeout=3)
     return jsonify({"ok": True})
 
 
@@ -406,7 +424,7 @@ def setup_status():
     return jsonify({
         "keys": {"langfuse": have("LANGFUSE_PUBLIC_KEY") and have("LANGFUSE_SECRET_KEY"),
                  "openai": have("OPENAI_API_KEY"), "sarvam": have("SARVAM_API_KEY"), "bolna": have("BOLNA_API_KEY")},
-        "host": os.getenv("LANGFUSE_HOST") or REGIONS["eu"],
+        "host": os.getenv("LANGFUSE_BASE_URL") or os.getenv("LANGFUSE_HOST") or REGIONS["eu"],
         "langfuse_live": tracer.enabled,
         "tunnel": tunnel.status() | {"public_url": tunnel.public_url()},
         "agent": {"id": os.getenv("BOLNA_AGENT_ID") or None,
@@ -423,7 +441,7 @@ def setup_keys():
     host = (d.get("custom_host") or "").strip().rstrip("/") if region == "custom" else REGIONS.get(region)
     if d.get("langfuse_public") and d.get("langfuse_secret"):
         updates.update({"LANGFUSE_PUBLIC_KEY": d["langfuse_public"], "LANGFUSE_SECRET_KEY": d["langfuse_secret"],
-                        "LANGFUSE_HOST": host, "LANGFUSE_BASE_URL": host})
+                        "LANGFUSE_BASE_URL": host})
     if d.get("openai"):
         updates["OPENAI_API_KEY"] = d["openai"]
     if d.get("sarvam"):
@@ -570,9 +588,23 @@ def autosync_agent():
     ensure_pointed()
 
 
+def ensure_langfuse_prompts():
+    """A Langfuse project without the two prompts would leave every call on the local copy and make
+    Promote fail, so create them once. An existing production label is left where it is."""
+    if not tracer.enabled:
+        return
+    try:
+        msgs = setup_ops.ensure_prompts(tracer.lf, reset=False)
+        if msgs:
+            print("[langfuse]", "; ".join(msgs))
+    except Exception as exc:
+        print(f"[langfuse] could not check the prompts: {type(exc).__name__}: {exc}")
+
+
 if __name__ == "__main__":
     port = int(os.getenv("PORT", "8080"))
-    tunnel.start(port)
+    threading.Thread(target=ensure_langfuse_prompts, daemon=True).start()
+    tunnel.start(port, on_url=lambda _url: ensure_pointed())
     threading.Thread(target=autosync_agent, daemon=True).start()
     page = "setup" if not (tracer.enabled and have("BOLNA_AGENT_ID")) else ""
     url = f"http://localhost:{port}/{page}"

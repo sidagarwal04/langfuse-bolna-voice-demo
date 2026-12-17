@@ -9,7 +9,7 @@ from app.tracing import Tracer
 
 tracer = Tracer()
 if not tracer.enabled:
-    sys.exit("Set LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY and LANGFUSE_HOST in .env first.")
+    sys.exit("Set LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY and LANGFUSE_BASE_URL in .env first.")
 if not tracer.lf.auth_check():
     sys.exit("Langfuse rejected the keys. Check the keys and the host.")
 print("\n".join(ensure_prompts(tracer.lf)))

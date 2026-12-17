@@ -4,95 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Voice agent demo: Bolna and Langfuse</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Inconsolata:wght@400;600&display=swap">
-<style>
-:root{--ink:#161600;--panel:#1F1F08;--line:#3A3A1E;--yellow:#FBFF56;--pale:#FEFFBA;--text:#F5F5EE;--soft:#CFCFBF;--mute:#A3A38E;--warn:#FF9F5A}
-*{box-sizing:border-box}
-[hidden]{display:none !important}
-body{margin:0;background:var(--ink);color:var(--text);font:16px/1.45 Inter,system-ui,sans-serif}
-header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;padding:18px 28px;border-bottom:1px solid var(--line)}
-header h1{font-size:20px;font-weight:800;letter-spacing:-.01em;margin:0 auto 0 0}
-header h1 span{background:var(--yellow);color:var(--ink);padding:1px 8px}
-.pill{font-size:13px;font-weight:600;padding:5px 12px;border-radius:999px;border:1px solid var(--line);color:var(--soft)}
-.pill b{color:var(--yellow)}
-button{font:inherit;cursor:pointer;border:0;border-radius:4px;padding:9px 16px;font-weight:600;background:var(--yellow);color:var(--ink)}
-button.ghost{background:transparent;color:var(--yellow);border:1px solid var(--yellow)}
-button:disabled{opacity:.4;cursor:default}
-main{display:grid;grid-template-columns:minmax(300px,1fr) minmax(300px,1fr) minmax(340px,1.25fr);gap:20px;padding:20px 28px}
-@media(max-width:1100px){main{grid-template-columns:1fr}}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:20px;display:flex;flex-direction:column;gap:14px;min-height:540px}
-.card h2{margin:0;font-size:13px;letter-spacing:.08em;font-weight:600;color:var(--yellow)}
-.card .sub{margin:-8px 0 0;color:var(--mute);font-size:14px}
-.card .lbl{display:block;color:var(--mute);font-size:12px;letter-spacing:.08em;text-transform:uppercase;margin:4px 0 -4px}
-select,input[type=text]{font:inherit;background:var(--ink);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:9px 12px;width:100%}
-.mic{width:96px;height:96px;border-radius:50%;align-self:center;font-size:15px;line-height:1.2}
-.mic.on{background:var(--text);color:var(--ink);box-shadow:0 0 0 8px rgba(251,255,86,.25)}
-.hint{text-align:center;color:var(--mute);font-size:14px;min-height:20px}
-.chat{display:flex;flex-direction:column;gap:8px;overflow:auto;flex:1}
-.bub{padding:10px 14px;border-radius:4px;max-width:92%;border:1px solid var(--line)}
-.bub.caller{align-self:flex-end;background:var(--ink)}
-.bub.agent{align-self:flex-start;background:#2A2A10}
-.bub small{display:block;font-size:11px;letter-spacing:.08em;color:var(--mute);font-weight:600}
-.kv{display:flex;gap:10px;flex-wrap:wrap}
-.chip{font-size:14px;font-weight:700;padding:5px 14px;border-radius:999px;background:var(--yellow);color:var(--ink)}
-.chip.line{background:transparent;color:var(--yellow);border:1px solid var(--yellow)}
-.chip.bad{background:var(--warn);color:var(--ink)}
-.tx{font:15px/1.5 Inconsolata,monospace;color:var(--soft);white-space:pre-wrap;background:var(--ink);border:1px solid var(--line);border-radius:4px;padding:12px;min-height:90px}
-.cal{border:1px solid var(--line);border-radius:4px;padding:14px;background:var(--ink)}
-.cal b{font-size:20px;color:var(--text)}
-.dark{flex:1;display:grid;place-items:center;text-align:center;color:var(--mute);border:1px dashed var(--line);border-radius:4px;padding:30px}
-ul.tree{list-style:none;margin:0;padding-left:16px;border-left:1px solid var(--line)}
-ul.tree.root{padding-left:0;border:0}
-ul.tree li{margin:8px 0}
-.row{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
-.kind{font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--ink);background:var(--soft);padding:1px 7px;border-radius:3px;text-transform:uppercase}
-li.warn>.row .kind{background:var(--warn)}
-li.err>.row .kind{background:#ff6b6b}
-.ms{margin-left:auto;color:var(--mute);font-size:13px}
-.msg{color:var(--warn);font-weight:600;font-size:14px;margin:2px 0 0 2px}
-pre{margin:4px 0 0;font:13.5px/1.45 Inconsolata,monospace;color:var(--pale);background:var(--ink);border:1px solid var(--line);border-radius:4px;padding:8px 10px;white-space:pre-wrap;word-break:break-word}
-li.warn>pre{border-color:var(--warn)}
-.links{display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:14px;color:var(--mute)}
-a{color:var(--yellow)}
-.scores{display:flex;gap:8px;flex-wrap:wrap}
-.legend{color:var(--mute);font-size:13px}
-#lf-body{display:flex;flex-direction:column;gap:12px;overflow:auto}
-#promptdlg{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:20px 24px;width:min(720px,92vw)}
-#promptdlg::backdrop{background:rgba(0,0,0,.65)}
-#promptdlg .pd-head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:12px}
-#promptdlg h3{margin:0;font-size:16px;line-height:1.4;color:var(--text)}
-#promptdlg pre{margin:0;white-space:pre-wrap;font-size:14px;line-height:1.55;background:#0d0b05;border:1px solid var(--line);border-radius:6px;padding:14px 16px;color:var(--text)}
-#promptdlg .pd-hint{margin:12px 0 0;color:var(--mute);font-size:12px}
-#promotedlg{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:20px 24px;width:min(720px,92vw)}
-#promotedlg::backdrop{background:rgba(0,0,0,.65)}
-#promotedlg h3{margin:0 0 6px;font-size:16px;line-height:1.4}
-#promotedlg .pm-sub{margin:0 0 12px;color:var(--soft);font-size:14px}
-#pm-text{background:#0d0b05;border:1px solid var(--line);border-radius:6px;padding:12px 0;font-size:14px;line-height:1.55;max-height:50vh;overflow:auto}
-#pm-text div{white-space:pre-wrap;padding:0 16px;border-left:3px solid transparent;min-height:1.55em}
-#pm-text div.new{border-left-color:var(--yellow);background:rgba(251,255,86,.10)}
-#promotedlg .pm-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
-#p-lf-pill.can{cursor:pointer}
-#p-lf-pill.off{border-color:var(--warn)}
-#p-lf-pill.off b{color:var(--warn)}
-.seg{display:flex;gap:0;margin:2px 0 10px}
-.seg button{background:transparent;color:var(--soft);border:1px solid var(--line);border-radius:0;padding:7px 14px;font-size:14px}
-.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0;border-left:0}
-.seg button.on{background:var(--yellow);color:var(--ink);border-color:var(--yellow)}
-.wset{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px;color:var(--soft);margin:6px 0 12px}
-.wset b{color:var(--mute);font-weight:600;text-transform:uppercase;font-size:12px;letter-spacing:.04em}
-.wstate{min-height:22px;color:var(--soft);font-size:14px;margin-top:10px}
-.blind{border:1px dashed var(--warn);border-radius:6px;padding:16px;color:var(--soft);font-size:15px;line-height:1.5}
-.blind b{color:var(--warn)}
-</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;550;600;650;700&display=swap">
+<link rel="stylesheet" href="/ui/base.css">
+<link rel="stylesheet" href="/ui/playground.css">
 </head>
 <body>
 <header>
-  <h1><span>Rescheduler</span> voice agent</h1>
-  <span class="pill" id="p-btn" role="button" tabindex="0" title="Show the prompt text" style="cursor:pointer">Prompt <b id="p-name">...</b> (view)</span>
-  <span class="pill" id="p-model-pill">Model <b id="p-model">...</b></span>
-  <span class="pill" id="p-lf-pill">Langfuse <b id="p-lf">...</b></span>
-  <span class="pill" id="p-today"></span>
-  <button class="ghost" id="promote">Promote Fixed prompt</button>
+  <div class="wrap bar">
+    <div class="brand"><svg aria-hidden="true"><use href="/ui/icons.svg#brand"/></svg>Rescheduler</div>
+    <span class="meta" id="p-model-pill"><svg aria-hidden="true"><use href="/ui/icons.svg#cpu"/></svg>Model: <span id="p-model">…</span></span>
+    <span class="meta date"><svg aria-hidden="true"><use href="/ui/icons.svg#calendar"/></svg><span id="p-today"></span></span>
+    <button id="p-lf-pill" disabled>Langfuse <span id="p-lf">…</span></button>
+  </div>
 </header>
 <dialog id="promptdlg" aria-labelledby="pd-title">
   <div class="pd-head"><h3 id="pd-title"></h3><button class="ghost" id="pd-close" aria-label="Close">Close</button></div>
@@ -107,71 +30,160 @@ a{color:var(--yellow)}
   <div class="pm-actions"><button class="ghost" id="pm-cancel">Cancel</button><button id="pm-ok">Promote</button></div>
 </dialog>
 
-<main>
+<main class="wrap">
+  <div class="toolbar">
+    <h1>Voice agent playground</h1>
+    <div class="actions">
+      <button class="ghost" id="p-btn" title="View active prompt" disabled>
+        <span>Prompt: <strong id="p-name">…</strong></span><svg aria-hidden="true"><use href="/ui/icons.svg#eye"/></svg>
+      </button>
+      <button id="promote" disabled><svg aria-hidden="true"><use href="/ui/icons.svg#promote"/></svg><span>Promote Fixed prompt</span></button>
+    </div>
+  </div>
+  <p class="blind" id="state-error" role="alert" hidden></p>
+  <div class="workspace">
   <section class="card" id="caller">
-    <h2>CALLER</h2>
-        <div class="seg" id="seg" hidden><button id="m-web">Bolna web call</button><button id="m-local">Practice here</button></div>
-    <div id="webbox">
-      <p class="sub">A live voice call with the agent, right in this tab. Allow the microphone when asked.</p>
-      <div class="wset" id="wset"><b>Brain</b><span>...</span><b>Ears</b><span>...</span><b>Voice</b><span>...</span></div>
-      <label class="lbl" for="wlang">Start the call in</label>
-      <select id="wlang" aria-label="Start the call in">
-        <option value="">The agent's default language</option>
-        <option value="en">English</option>
-        <option value="hi">Hindi</option>
-        <option value="kn">Kannada</option>
-      </select>
+    <h2><svg aria-hidden="true"><use href="/ui/icons.svg#headphones"/></svg>Call controls<span id="mode"></span></h2>
+    <div class="seg" id="seg" hidden><button id="m-web">Bolna web call</button><button id="m-local">Practice here</button></div>
+    <div class="identity">
+      <div class="art" aria-hidden="true">
+        <svg id="waves" viewBox="0 0 440 160" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="wave">
+              <stop stop-color="#9274ff"/><stop offset=".4" stop-color="#7950ff"/>
+              <stop offset=".7" stop-color="#8596ff"/><stop offset="1" stop-color="#49b1fc"/>
+            </linearGradient>
+          </defs>
+          <g stroke="url(#wave)"></g>
+        </svg>
+        <div class="orb"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+      <h3>Maya</h3>
+      <p>Clinic scheduling assistant</p>
+    </div>
+    <div class="controls" id="webbox" hidden>
+      <div class="wset" id="wset">Loading agent settings…</div>
       <div class="blind" id="waddr" hidden></div>
-      <div class="kv"><button id="wstart">Start web call</button><button class="ghost" id="wend" disabled>End call</button></div>
-      <div class="wstate" id="wstate"></div>
+      <label class="lbl" for="wlang">Starting language</label>
+      <div class="language">
+        <svg aria-hidden="true"><use href="/ui/icons.svg#globe"/></svg>
+        <select id="wlang">
+          <option value="">Agent default</option>
+          <option value="en">English</option>
+          <option value="hi">Hindi</option>
+          <option value="kn">Kannada</option>
+        </select>
+      </div>
+      <button id="wstart"><svg aria-hidden="true"><use href="/ui/icons.svg#phone"/></svg>Start web call</button>
+      <button class="hangup" id="wend" disabled><svg aria-hidden="true"><use href="/ui/icons.svg#hangup"/></svg>End call</button>
+      <p class="hint" id="wstate" role="status">Allow microphone access when prompted.</p>
     </div>
-    <div id="localbox" hidden>
-    <p class="sub">A scripted practice call in this page. Speak, or type if your browser has no speech support.</p>
-    <label class="lbl" for="lang">Conversation language</label>
-    <select id="lang" aria-label="Conversation language">
-      <option value="auto">Auto: Hindi or English</option>
-      <option value="en-IN">English (India)</option>
-      <option value="hi-IN">Hindi</option>
-      <option value="kn-IN">Kannada</option>
-    </select>
-    <p class="sub" id="langnote">One setting for both sides: what the mic listens for, and the language Maya replies and speaks in. Auto listens for Hindi and English together and answers in the language you spoke. For Kannada, pick Kannada.</p>
-    <div class="kv">
-      <button id="start">Start call</button>
-      <button class="ghost" id="end" disabled>End call</button>
-      <label class="pill"><input type="checkbox" id="voice" checked> Agent speaks</label>
-    </div>
-    <button class="mic ghost" id="mic" disabled>Mic off</button>
-    <div class="hint" id="hint"></div>
-    <div class="chat" id="chat"></div>
-    <div class="kv" style="flex-wrap:nowrap"><input type="text" id="typed" placeholder="Or type what the caller says" disabled><button id="send" disabled>Send</button></div>
+    <div class="controls" id="localbox" hidden>
+      <label class="lbl" for="lang">Conversation language</label>
+      <div class="language">
+        <svg aria-hidden="true"><use href="/ui/icons.svg#globe"/></svg>
+        <select id="lang" aria-describedby="langnote">
+          <option value="auto">Auto · Hindi or English</option>
+          <option value="en-IN">English (India)</option>
+          <option value="hi-IN">Hindi</option>
+          <option value="kn-IN">Kannada</option>
+        </select>
+      </div>
+      <p class="hint" id="langnote" hidden></p>
+      <label class="switch"><svg aria-hidden="true"><use href="/ui/icons.svg#volume"/></svg>Agent speaks<input type="checkbox" role="switch" id="voice" checked></label>
+      <button id="start"><svg aria-hidden="true"><use href="/ui/icons.svg#phone"/></svg>Start call</button>
+      <div id="during" hidden>
+        <div class="actions">
+          <button class="ghost" id="mic" aria-pressed="false" disabled><svg aria-hidden="true"><use href="/ui/icons.svg#mic"/></svg><span>Mic off</span></button>
+          <button class="hangup" id="end" disabled><svg aria-hidden="true"><use href="/ui/icons.svg#hangup"/></svg>End call</button>
+        </div>
+        <div class="actions">
+          <input type="text" id="typed" aria-label="Caller message" placeholder="Type a message…" disabled>
+          <button id="send" disabled>Send</button>
+        </div>
+      </div>
+      <p class="hint" id="hint" role="status">Use your microphone or type a message.</p>
     </div>
   </section>
 
   <section class="card" id="dash">
-    <h2>WHAT THE VOICE PLATFORM SHOWS</h2>
-    <p class="sub">Call status, transcript and the clinic calendar.</p>
-    <div class="kv"><span class="chip line" id="d-status">no call</span><span class="chip line" id="d-errors">errors: 0</span><span class="chip line" id="d-dur">0 s</span></div>
-    <div class="tx" id="d-tx">The transcript appears here.</div>
-    <h2 style="margin-top:6px">CLINIC CALENDAR</h2>
-    <div class="cal" id="d-cal">Sid Agarwal, Thursday, 17 December, 4 PM</div>
+    <h2><svg aria-hidden="true"><use href="/ui/icons.svg#activity"/></svg>Call overview</h2>
+    <dl class="stats">
+      <div><dt>Status</dt><dd id="d-status">Idle</dd></div>
+      <div><dt>Duration</dt><dd id="d-dur">00:00</dd></div>
+      <div><dt>Errors</dt><dd id="d-errors">0</dd></div>
+    </dl>
+    <div class="transcript">
+      <h3><svg aria-hidden="true"><use href="/ui/icons.svg#chat"/></svg>Transcript</h3>
+      <div class="empty" id="tx-empty">
+        <svg class="bubbles" viewBox="0 0 72 58" aria-hidden="true">
+          <path d="M38 19h15a10 10 0 0 1 10 10v21l-9-6H38a10 10 0 0 1-10-10v-5a10 10 0 0 1 10-10Z" fill="#eeedfc"/>
+          <path d="M19 8h18a10 10 0 0 1 10 10v8a10 10 0 0 1-10 10H19L9 43V18A10 10 0 0 1 19 8Z" fill="white"/>
+          <path d="M20 22h.1m8 0h.1m8 0h.1" stroke-width="3.8"/>
+        </svg>
+        <p id="tx-note">Your conversation will appear here.</p>
+      </div>
+      <div id="d-tx" role="log" aria-label="Call transcript"></div>
+    </div>
+    <div class="calendar">
+      <h3><svg aria-hidden="true"><use href="/ui/icons.svg#calendar"/></svg>Clinic calendar</h3>
+      <div id="d-cal" aria-live="polite">
+        <div class="date-tile"><span id="month"></span><b id="day"></b></div>
+        <div><strong>Sid Agarwal</strong><p><span id="weekday"></span> · 4:00 PM</p></div>
+      </div>
+    </div>
   </section>
 
   <section class="card" id="lf">
-    <h2>WHAT LANGFUSE SHOWS</h2>
-    <div class="kv"><button id="lights">Open the trace</button>
-      <label class="pill"><input type="checkbox" id="follow"> Follow real Bolna calls</label></div>
-    <div class="dark" id="lf-dark">Lights off.<br>Click Open the trace to see what Langfuse recorded.</div>
+    <h2><svg aria-hidden="true"><use href="/ui/icons.svg#trace"/></svg>Langfuse trace
+      <button class="ghost" id="hide-trace" hidden>Hide trace</button>
+    </h2>
+    <div class="empty" id="lf-dark">
+      <svg class="trace-art" viewBox="0 0 208 104" aria-hidden="true">
+        <defs>
+          <linearGradient id="node" x2="0" y2="1"><stop stop-color="#9479ff"/><stop offset="1" stop-color="#6040ec"/></linearGradient>
+        </defs>
+        <g stroke="#b7a7fb" stroke-dasharray="3 4">
+          <path d="M104 36v35m0-31q0 14-14 14H57q-12 0-12 12v9m59-35q0 14 14 14h33q12 0 12 12v9"/>
+        </g>
+        <g class="nodes">
+          <rect x="84" y="1" width="40" height="38" rx="11" fill="url(#node)" stroke="none"/>
+          <path stroke="white" d="m93 17 11-6 11 6-11 6zM93 22l11 6 11-6"/>
+          <g fill="white" stroke="#dad4ff" stroke-width="1.2">
+            <rect x="28" y="69" width="34" height="32" rx="9"/><rect x="87" y="69" width="34" height="32" rx="9"/><rect x="146" y="69" width="34" height="32" rx="9"/>
+          </g>
+          <g stroke="#896bfa">
+            <path d="m41 81-4 4 4 4m8-8 4 4-4 4m-3-10-2 12M97 81h14m-14 4h14m-14 4h8"/>
+            <path d="m163 77 7 4v8l-7 4-7-4v-8zM156 81l7 4 7-4m-7 4v8"/>
+          </g>
+        </g>
+      </svg>
+      <h3>Trace hidden</h3>
+      <p>See the model calls, tool inputs, and scores behind the conversation.</p>
+      <button class="ghost" id="lights"><svg aria-hidden="true"><use href="/ui/icons.svg#eye"/></svg>Open the trace</button>
+    </div>
     <div id="lf-body" hidden>
-      <div class="blind" id="lf-blind" hidden><b>No trace.</b> Langfuse was not connected for this call, so nothing was recorded.<br><span id="lf-blind-why"></span><br><br>Click the Langfuse pill at the top to connect it, then place the call again.</div>
+      <p class="legend" id="lf-waiting">Waiting for call activity…</p>
+      <div class="blind" id="lf-blind" hidden><b>No trace recorded.</b> Langfuse was disconnected for this call.<br><span id="lf-blind-why"></span><br><br>Connect Langfuse in the header, then place the call again.</div>
       <div class="links" id="lf-links"><span id="lf-id"></span><a id="lf-link" target="_blank" rel="noopener" hidden>Open in Langfuse</a></div>
       <div class="scores" id="lf-scores"></div>
       <ul class="tree root" id="lf-tree"></ul>
     </div>
+    <label class="switch"><svg aria-hidden="true"><use href="/ui/icons.svg#radio"/></svg>Follow real Bolna calls<input type="checkbox" role="switch" id="follow"></label>
   </section>
+  </div>
 </main>
 
 <script>
 const $ = s => document.querySelector(s);
+// The two wave envelopes cross behind the agent portrait.
+for (let i = 0; i < 28; i++) {
+  const t = i / 27;
+  const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  const bend = 28 * Math.sin(t * Math.PI);
+  line.setAttribute("d", `M-5 ${64 + 48*t} C85 ${200 - 172*t} ${100 + bend} ${-65 + 210*t} 220 80 S${350 - bend} ${-35 + 205*t} 445 ${97 - 45*t}`);
+  $("#waves g").append(line);
+}
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const short = v => { let t = typeof v === "string" ? v : JSON.stringify(v); return t.length > 240 ? t.slice(0, 240) + "..." : t; };
 async function api(path, body) {
@@ -189,7 +201,7 @@ async function loadState() {
   webOn = !!s.web;
   $("#p-name").textContent = s.prompt.name;
   $("#pd-text").textContent = s.prompt.text || "";
-  $("#pd-title").textContent = "Prompt " + s.prompt.name + " (version " + s.prompt.version + "): what Maya is told at the start of every call";
+  $("#pd-title").textContent = `${s.prompt.name} prompt · Version ${s.prompt.version}`;
   if (mode === null) setMode(webOn ? "web" : "local");
   renderModel();
   lfKeys = !!s.langfuse;
@@ -198,10 +210,10 @@ async function loadState() {
   $("#p-today").textContent = s.today;
   sttOn = !!s.stt;
   if (sttOn) {
-    $("#lang").querySelector('option[value="auto"]').textContent = "Auto: Hindi, Kannada or English";
-    $("#langnote").textContent = "One setting for both sides. Auto detects Hindi, Kannada or English from your voice (Sarvam). Maya waits for you to speak, then greets and answers in your language.";
+    $("#lang").querySelector('option[value="auto"]').textContent = "Auto · Hindi, Kannada or English";
   }
-  $("#promote").textContent = s.prompt.name === "Fixed" ? "Back to Original prompt" : "Promote Fixed prompt";
+  $("#p-btn").disabled = $("#promote").disabled = false;
+  $("#promote span").textContent = s.prompt.name === "Fixed" ? "Back to Original prompt" : "Promote Fixed prompt";
   $("#promote").dataset.to = s.prompt.name === "Fixed" ? "original" : "fixed";
 }
 
@@ -218,19 +230,22 @@ async function setMode(m) {
   $("#m-web").classList.toggle("on", m === "web"); $("#m-local").classList.toggle("on", m === "local");
   $("#m-web").disabled = !webOn; $("#m-web").title = webOn ? "" : "Create the Bolna agent on the setup page first";
   $("#webbox").hidden = m !== "web"; $("#localbox").hidden = m !== "local";
+  $("#mode").textContent = m === "web" ? "Bolna web" : "Practice";
+  render();
   renderModel();
   if (m === "web") loadWebInfo();
 }
 
 async function loadWebInfo() {
   let i;
-  try { i = await api("/api/web/info"); } catch (e) { return; }
+  try { i = await api("/api/web/info"); }
+  catch (e) { $("#wset").textContent = "Could not load agent settings. Refresh to retry."; return; }
   webInfo = i;
   const set = i.settings;
   if (DEBUG) renderAddr(i.address);
   $("#wset").innerHTML = set
-    ? `<b>Brain</b><span>${esc(set.llm)}</span><b>Ears</b><span>${esc(set.transcriber)}</span><b>Voice</b><span>${esc(set.voice)}</span>`
-    : `<b>Brain</b><span>read from Bolna when the call starts</span>`;
+    ? `<b>Model</b><span>${esc(set.llm)}</span><b>Transcriber</b><span>${esc(set.transcriber)}</span><b>Voice</b><span>${esc(set.voice)}</span>`
+    : "Bolna will load the agent settings when the call starts.";
   if (i.sdk && !window.BolnaWebCall) loadSdk(i.sdk).catch(() => {});  // ready before the click, so the browser lets the mic open
 }
 
@@ -267,11 +282,16 @@ function loadSdk(url) {
   });
 }
 
-function wmsg(t) { $("#wstate").textContent = t; }
+function wmsg(t) {
+  $("#wstate").textContent = t;
+  $("#wlang").disabled = $("#wstart").disabled;
+  renderStatus();
+}
 
 async function webStart() {
   if (wActive) return;
-  $("#wstart").disabled = true; wmsg("Connecting to your Bolna agent...");
+  $("#wstart").disabled = true; wmsg("Connecting to your Bolna agent…");
+  wWaiting = false;
   lastCall = null; render();
   try {
     if (!window.BolnaWebCall) await loadSdk((webInfo && webInfo.sdk) || "");
@@ -305,38 +325,57 @@ setInterval(async () => {  // follow the web call through our own server: tool r
     return;
   }
   lastCall = r.call; render();
-  if (r.call.status === "completed") { wWaiting = false; wmsg(DEBUG && r.ended ? "Call finished. Bolna says it ended: " + r.ended : "Call finished. Transcript and trace are on the right."); }
+  if (r.call.status === "completed") { wWaiting = false; wmsg(DEBUG && r.ended ? "Call finished. Bolna says it ended: " + r.ended : "Call finished. Review the transcript and trace."); }
 }, 1500);
 
 function renderLfPill() {
   const pill = $("#p-lf-pill");
-  $("#p-lf").textContent = !lfKeys ? "off (local view)" : lfOn ? "connected" : "not connected";
+  $("#p-lf").textContent = !lfKeys ? "Local view" : lfOn ? "Connected" : "Not connected";
   pill.classList.toggle("off", lfKeys && !lfOn);
-  pill.classList.toggle("can", lfKeys);
+  pill.disabled = !lfKeys;
   pill.title = lfKeys ? "Click to " + (lfOn ? "disconnect" : "connect") + " Langfuse. Applies to the next call." : "Add Langfuse keys on the setup page";
-  if (lfKeys) { pill.setAttribute("role", "button"); pill.tabIndex = 0; }
+  if (lfKeys) pill.setAttribute("aria-pressed", String(lfOn));
 }
 
 function bubble(who, text) {
   const d = document.createElement("div");
   d.className = "bub " + who;
-  d.innerHTML = `<small>${who === "caller" ? "CALLER" : "AGENT"}</small>${esc(text)}`;
-  $("#chat").appendChild(d);
-  $("#chat").scrollTop = 1e9;
+  d.innerHTML = `<small>${who === "caller" ? "Caller" : "Maya"}</small>${esc(text)}`;
+  $("#d-tx").appendChild(d);
+  $("#d-tx").scrollTop = $("#d-tx").scrollHeight;
+}
+
+function setMic(on) {
+  micOn = on;
+  $("#mic span").textContent = on ? "Mic on" : "Mic off";
+  $("#mic").classList.toggle("on", on);
+  $("#mic").setAttribute("aria-pressed", String(on));
 }
 
 function setActive(on) {
-  $("#start").disabled = on;
+  $("#start").hidden = $("#start").disabled = on;
+  $("#during").hidden = !on;
   ["#end", "#mic", "#typed", "#send"].forEach(s => $(s).disabled = !on);
-  if (!on) { micOn = false; $("#mic").textContent = "Mic off"; $("#mic").classList.remove("on"); stopRec(); }
+  if (!on) { setMic(false); stopRec(); $("#typed").value = ""; }
+  renderStatus();
 }
 
 async function startCall() {
-  const r = await api("/api/call/start", {langfuse: lfOn});
-  callId = r.call_id; greeted = false;
-  $("#chat").innerHTML = "";
+  $("#start").disabled = true;
+  $("#hint").textContent = "Starting call…";
+  try {
+    const r = await api("/api/call/start", {langfuse: lfOn});
+    if (!r.call_id) throw new Error(r.error || "No call ID returned.");
+    callId = r.call_id;
+  } catch (e) {
+    $("#hint").textContent = "Could not start the call: " + e.message;
+    $("#start").disabled = false;
+    return;
+  }
+  greeted = false;
+  localStart = Date.now();
   setActive(true);
-  $("#hint").textContent = SR ? "Turn the mic on. The agent speaks first." : "This browser has no speech input. Type instead.";
+  $("#hint").textContent = SR || sttOn ? "Turn on the mic or type a message." : "No speech input available. Type a message.";
   lastCall = null; render();
 }
 
@@ -417,7 +456,7 @@ function speak(text) {
     const fv = femaleVoice(u.lang);
     let set = false;
     if (fv) { try { u.voice = fv; u.lang = fv.lang; u.pitch = 1; set = true; } catch (e) {} }
-    if (!set) { u.pitch = 1.3; $("#langnote").textContent = "No female voice found for this language in your browser, so Maya's pitch is raised. Install one in your system voice settings, or use Chrome."; }
+    if (!set) { u.pitch = 1.3; $("#langnote").hidden = false; $("#langnote").textContent = "Using the default browser voice with a higher pitch."; }
     if (i === lines.length - 1) u.onend = u.onerror = () => { speaking = false; afterSpeech(); };
     speechSynthesis.speak(u);
   });
@@ -429,9 +468,9 @@ function liveBubble(text) {
   if (!text) { d && d.remove(); return; }
   if (!d) {
     d = document.createElement("div"); d.id = "live"; d.className = "bub caller"; d.style.opacity = ".6";
-    d.innerHTML = "<small>CALLER, SPEAKING</small><span></span>"; $("#chat").appendChild(d);
+    d.innerHTML = "<small>Caller · Speaking</small><span></span>"; $("#d-tx").appendChild(d);
   }
-  d.lastChild.textContent = text; $("#chat").scrollTop = 1e9;
+  d.lastChild.textContent = text; $("#d-tx").scrollTop = $("#d-tx").scrollHeight;
 }
 
 let sttOn = false, heardLang = null, srv = null;
@@ -546,24 +585,50 @@ async function endCall() {
     const ctl = new AbortController(); setTimeout(() => ctl.abort(), 10000);
     const r = await (await fetch("/api/call/end", {method: "POST", headers: {"content-type": "application/json"},
       body: JSON.stringify({call_id: id}), signal: ctl.signal})).json();
-    if (r && r.transcript) { lastCall = r; render(); }
+    if (r && r.transcript && !callId) { lastCall = r; render(); }
     else if (r && r.error) $("#hint").textContent = "Call ended here. The server said: " + r.error;
   } catch (e) { $("#hint").textContent = "Call ended here, but the server did not confirm (" + e.message + ")."; }
 }
 
+let localStart = 0;
+function renderDuration() {
+  const start = callId ? localStart : wActive ? wT : 0;
+  const reported = Number(lastCall?.bolna?.conversation_duration) || lastCall?.duration || 0;
+  const seconds = Math.floor(start ? (Date.now() - start) / 1000 : reported);
+  const pad = n => String(n).padStart(2, "0");
+  $("#d-dur").textContent = `${pad(Math.floor(seconds / 60))}:${pad(seconds % 60)}`;
+}
+setInterval(() => { if (callId || wActive) renderDuration(); }, 1000);
+
+function renderStatus() {
+  const active = Boolean(callId || wActive);
+  const pending = !active && wWaiting && wEnd && lastCall?.status !== "completed";
+  const live = active || (!pending && lastCall?.status === "in-progress");
+  $("#caller").classList.toggle("active", active);
+  $("#d-status").classList.toggle("live", live);
+  $("#d-status").textContent = live ? "In call" : pending ? "Ending" : lastCall ? "Completed" : "Idle";
+  $("#d-errors").textContent = lastCall?.errors || 0;
+  $("#d-errors").classList.toggle("bad", lastCall?.errors > 0);
+  $("#tx-note").textContent = lastCall?.status === "completed" ? "No transcript available."
+    : mode === "web" ? "The transcript will appear after the call." : "Your conversation will appear here.";
+  renderDuration();
+}
+
 function render() {
   const c = lastCall;
-  if (!c) { $("#d-status").textContent = "no call"; $("#d-errors").textContent = "errors: 0"; $("#d-dur").textContent = "0 s";
-    $("#d-tx").textContent = "The transcript appears here."; $("#d-cal").textContent = "Sid Agarwal, Thursday, 17 December, 4 PM"; }
-  else {
-    $("#d-status").textContent = c.status;
-    $("#d-status").className = "chip" + (c.status === "completed" ? "" : " line");
-    $("#d-errors").textContent = "errors: " + c.errors;
-    $("#d-dur").textContent = c.duration + " s";
-    $("#d-tx").textContent = c.transcript.map(t => (t.who === "agent" ? "assistant: " : "user: ") + t.text).join("\n") || "...";
-    const b = c.bookings[c.bookings.length - 1];
-    $("#d-cal").innerHTML = b ? `Sid Agarwal<br><b>${esc(b.booked_pretty)}, 4 PM</b>` : "Sid Agarwal, Thursday, 17 December, 4 PM";
+  renderStatus();
+  // Keep live practice bubbles until the final transcript arrives. Don't reset scroll on repeat polls.
+  if (!c || (c.status === "completed" && $("#d-tx").dataset.call !== c.id)) {
+    $("#d-tx").replaceChildren();
+    c?.transcript.forEach(t => bubble(t.who, t.text));
+    $("#d-tx").dataset.call = c?.id || "";
   }
+  const date = c?.bookings.at(-1)?.booked_pretty || "Thursday, 17 December";
+  const [weekday, day, month] = date.split(/,? /);
+  $("#weekday").textContent = weekday;
+  $("#day").textContent = day;
+  $("#month").textContent = month.slice(0, 3);
+  $("#d-cal").setAttribute("aria-label", `Sid Agarwal, ${date}, 4 PM`);
   renderTrace();
 }
 
@@ -581,16 +646,17 @@ function node(n) {
 
 function renderTrace() {
   $("#lf-dark").hidden = lightsOn; $("#lf-body").hidden = !lightsOn;
-  $("#lights").textContent = lightsOn ? "Turn the lights off" : "Open the trace";
+  $("#hide-trace").hidden = !lightsOn;
   const c = lastCall;
+  $("#lf-waiting").hidden = !!c;
+  $("#lf-blind").hidden = !c?.blind;
+  for (const id of ["#lf-links", "#lf-scores", "#lf-tree"]) $(id).hidden = !c || c.blind;
   if (!lightsOn || !c) return;
   const blind = !!c.blind;
-  $("#lf-blind").hidden = !blind;
   const bk = c.bookings[c.bookings.length - 1];
   $("#lf-blind-why").textContent = bk
     ? "The agent said the booking was confirmed for " + bk.booked_pretty + ". The voice platform shows " + c.errors + " errors. Nobody can tell whether that was the date the caller meant."
     : "No spans, no tool inputs, no scores. The voice platform only shows the status and an error count of " + c.errors + ".";
-  for (const id of ["#lf-links", "#lf-scores", "#lf-tree"]) $(id).hidden = blind;
   if (blind) return;
   $("#lf-id").textContent = "trace " + c.trace_id.slice(0, 12) + " | session " + c.id + " | prompt " + c.prompt.name;
   const a = $("#lf-link"); a.hidden = !c.trace_url; if (c.trace_url) a.href = c.trace_url;
@@ -600,26 +666,30 @@ function renderTrace() {
 
 $("#start").onclick = startCall;
 $("#end").onclick = endCall;
-$("#send").onclick = () => { sendTurn($("#typed").value); $("#typed").value = ""; };
+$("#send").onclick = () => {
+  if (busy || !callId) return;
+  sendTurn($("#typed").value);
+  $("#typed").value = "";
+  $("#typed").focus();
+};
 $("#typed").onkeydown = e => { if (e.key === "Enter") $("#send").click(); };
-$("#lang").onchange = () => { if (micOn && callId) { stopRec(); startRec(); } };
+$("#lang").onchange = () => { $("#langnote").hidden = true; if (micOn && callId) { stopRec(); startRec(); } };
 $("#mic").onclick = () => {
   if (!SR && !sttOn) { $("#hint").textContent = "No speech input in this browser. Type instead."; return; }
-  micOn = !micOn; $("#mic").textContent = micOn ? "Mic on" : "Mic off"; $("#mic").classList.toggle("on", micOn);
+  setMic(!micOn);
   if (!micOn) { stopRec(); liveBubble(""); $("#hint").textContent = ""; return; }
   greetFirst();
 };
-$("#p-btn").onkeydown = e => { if (e.key === "Enter" || e.key === " ") $("#p-btn").click(); };
 $("#p-btn").onclick = () => $("#promptdlg").showModal();
 $("#pd-close").onclick = () => $("#promptdlg").close();
 $("#promptdlg").addEventListener("click", e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
-$("#lights").onclick = () => { lightsOn = !lightsOn; renderTrace(); };
+$("#lights").onclick = () => { lightsOn = true; renderTrace(); $("#hide-trace").focus({preventScroll: true}); };
+$("#hide-trace").onclick = () => { lightsOn = false; renderTrace(); $("#lights").focus({preventScroll: true}); };
 $("#m-web").onclick = () => setMode("web");
 $("#m-local").onclick = () => setMode("local");
 $("#wstart").onclick = webStart;
 $("#wend").onclick = webEnd;
 $("#p-lf-pill").onclick = () => { if (!lfKeys) return; lfOn = !lfOn; renderLfPill(); };
-$("#p-lf-pill").onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#p-lf-pill").click(); } };
 let promoteTo = null;
 $("#promote").onclick = async () => {
   promoteTo = $("#promote").dataset.to;
@@ -636,15 +706,18 @@ $("#promotedlg").addEventListener("click", e => { if (e.target === e.currentTarg
 $("#pm-ok").onclick = async () => { $("#promotedlg").close(); await api("/api/prompt/promote", {to: promoteTo}); loadState(); };
 
 setInterval(async () => {  // follow real Bolna calls
-  if (!$("#follow").checked) return;
+  if (!$("#follow").checked || callId || wActive || wWaiting) return;
   const list = await api("/api/calls");
   const b = list.find(c => c.mode === "bolna");
   if (!b) return;
   const d = await api("/api/call/" + encodeURIComponent(b.id));
-  if (!d.error) { lastCall = d; render(); }
+  if (!d.error && $("#follow").checked && !callId && !wActive && !wWaiting) { lastCall = d; render(); }
 }, 2000);
 
-loadState();
+loadState().catch(() => {
+  $("#state-error").hidden = false;
+  $("#state-error").textContent = "Could not load the agent settings. Check the server and refresh the page.";
+});
 render();
 </script>
 </body>

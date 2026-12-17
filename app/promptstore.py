@@ -3,17 +3,22 @@ Langfuse keys, from a local switch. Flipping the label changes the next call.
 """
 import os
 
-from .config import PROMPT_NAME, today
+from .config import PROMPT_NAME, now
 from .prompts import FIXED, ORIGINAL
 
 _local = {"active": "Original"}
 LOCAL_VERSIONS = {"Original": 1, "Fixed": 2}
+DAY = "({{weekday}})."
 
 
 def _compile(template: str) -> str:
-    d = today()
-    return (template.replace("{{today}}", d.isoformat())
-            .replace("{{weekday}}", d.strftime("%A")))
+    """Fills in the date, and adds the current time so the agent knows what has already passed today.
+    The time goes next to the date line, outside the prompt text kept in Langfuse."""
+    t = now()
+    clock = f"The time now is {t.strftime('%I:%M %p').lstrip('0')} {t.tzname()}."
+    text = template + "\n" + clock if DAY not in template else template.replace(DAY, f"{DAY} {clock}", 1)
+    return (text.replace("{{today}}", t.date().isoformat())
+            .replace("{{weekday}}", t.strftime("%A")))
 
 
 def _name_from_labels(labels, version):

@@ -232,8 +232,37 @@ class Languages(unittest.TestCase):
         b = bolna.agent_body("https://x", "t", "hi")["agent_config"]
         self.assertIn("नमस्ते", b["agent_welcome_message"])
         prompt = bolna.agent_body("https://x", "t", "hi")["agent_prompts"]["task_1"]["system_prompt"]
-        self.assertIn("switch with them", prompt)
+        self.assertTrue(prompt.startswith("{rules}"))
         self.assertNotIn("Speak only in", prompt)
+
+    def test_agent_switches_between_english_hindi_and_kannada_on_its_own(self):
+        tc = bolna.agent_body("https://x", "t")["agent_config"]["tasks"][0]["tools_config"]
+        ml = tc["multilingual_config"]
+        self.assertTrue(ml["enabled"])
+        self.assertEqual(ml["active_language"], "en")
+        self.assertEqual(ml["language_switch_trigger"], "requested_or_auto_detected")
+        self.assertEqual(set(ml["languages"]), {"en", "hi", "kn"})
+        hi = ml["languages"]["hi"]
+        self.assertTrue(hi["system_prompt"].startswith("{rules}"))  # the Langfuse rules still reach a Hindi turn
+        self.assertIn("Devanagari", hi["system_prompt"])
+        self.assertEqual(hi["transcriber"]["language"], "hi")
+        self.assertIn("नमस्ते", hi["welcome_message"])
+        wait = tc["api_tools"]["tools"][0]["pre_call_message"]
+        self.assertEqual(set(wait), {"en", "hi", "kn"})
+
+    def test_a_one_language_sarvam_voice_is_swapped_for_one_that_speaks_the_slot(self):
+        v4 = {"provider": "sarvam", "provider_config": {"model": "bulbul:v4-flash", "voice_id": "simran_en_sales",
+                                                        "voice": "Simran", "language": "en"}}
+        self.assertEqual(bolna.voice_for(v4, "en")["provider_config"]["voice_id"], "simran_en_sales")
+        hi = bolna.voice_for(v4, "hi")["provider_config"]
+        self.assertEqual((hi["model"], hi["voice_id"], hi["language"]), ("bulbul:v3", "priya", "hi"))
+        self.assertEqual(v4["provider_config"]["language"], "en")  # the base voice is not changed in place
+
+    def test_non_sarvam_ears_get_sarvam_for_indian_languages(self):
+        deepgram = {"provider": "deepgram", "model": "nova-3", "language": "en"}
+        self.assertEqual(bolna.ears_for(deepgram, "en"), {"language": "en"})
+        self.assertEqual(bolna.ears_for(deepgram, "hi")["provider"], "sarvam")
+        self.assertEqual(bolna.ears_for({"provider": "sarvam"}, "kn"), {"language": "kn"})
 
 
 class Token(unittest.TestCase):
@@ -396,6 +425,15 @@ class SarvamStt(unittest.TestCase):
 
 
 class PromoteAndBlind(unittest.TestCase):
+    def test_prompt_carries_the_current_time_next_to_the_date(self):
+        import datetime as dt
+        from app import promptstore
+        fake = dt.datetime(2026, 12, 19, 21, 5, tzinfo=dt.timezone(dt.timedelta(hours=5, minutes=30), "IST"))
+        with mock.patch.object(promptstore, "now", return_value=fake):
+            text = promptstore._compile("Today is {{today}} ({{weekday}}).\nRules")
+            self.assertEqual(text, "Today is 2026-12-19 (Saturday). The time now is 9:05 PM IST.\nRules")
+            self.assertTrue(promptstore._compile("No date line").endswith("The time now is 9:05 PM IST."))
+
     def test_preview_shows_the_fixed_prompt_and_marks_what_changes(self):
         c = server.app.test_client()
         p = c.get("/api/prompt/preview?to=fixed").get_json()
@@ -516,13 +554,14 @@ class WebCall(unittest.TestCase):
 
 class Repoint(unittest.TestCase):
     OLD, NEW = "https://old-one.trycloudflare.com", "https://new-two.trycloudflare.com"
+    ENGLISH_WAIT = "Just give me a moment, I'll be back with you."
 
     def agent(self, url=None):
         url = url or self.OLD
         return {"agent_config": {"webhook_url": url + "/bolna/webhook", "agent_name": "keep me",
                                  "tasks": [{"tools_config": {
                                      "llm_agent": {"llm_config": {"provider": "sarvam", "model": "sarvam-105b-conversations"}},
-                                     "api_tools": {"tools": [{"name": "reschedule_appointment", "pre_call_message": bolna.FILLER}],
+                                     "api_tools": {"tools": [{"name": "reschedule_appointment", "pre_call_message": self.ENGLISH_WAIT}],
                                                    "tools_params": {"reschedule_appointment": {"url": url + "/tool/reschedule"}}}}}]},
                 "agent_prompts": {"task_1": {"system_prompt": "{rules}"}}}
 
@@ -543,14 +582,44 @@ class Repoint(unittest.TestCase):
         text = __import__("json").dumps(put["body"])
         self.assertNotIn("old-one", text)
         self.assertEqual(text.count("new-two"), 2)
-        self.assertNotIn(bolna.FILLER, text)
+        self.assertNotIn(self.ENGLISH_WAIT, text)
         self.assertIn("sarvam-105b-conversations", text)
         self.assertEqual(put["body"]["agent_config"]["agent_name"], "keep me")
+        self.assertTrue(put["body"]["agent_config"]["tasks"][0]["tools_config"]["multilingual_config"]["enabled"])
+
+    def test_a_webhook_on_any_host_is_pointed_here(self):
+        a = self.agent(self.NEW)
+        a["agent_config"]["webhook_url"] = "https://example.ngrok.app/bolna/webhook"
+        self.assertIn("https://example.ngrok.app", bolna.agent_addresses(a))
+        put = {}
+
+        class R:
+            status_code = 200
+            text = ""
+
+        with mock.patch.object(bolna, "get_agent", side_effect=[a, self.agent(self.NEW)]), \
+                mock.patch.object(bolna.requests, "put", lambda u, json=None, **k: put.update(body=json) or R()):
+            self.assertTrue(bolna.repoint_agent("a1", self.NEW)["ok"])
+        self.assertEqual(put["body"]["agent_config"]["webhook_url"], self.NEW + "/bolna/webhook")
+
+    def test_a_prompt_rewritten_in_the_dashboard_is_put_back(self):
+        a = self.agent(self.NEW)
+        a["agent_prompts"]["task_1"]["system_prompt"] = "# Role\nFrom the source, no definition given: {rules}. never say them."
+        put = {}
+
+        class R:
+            status_code = 200
+            text = ""
+
+        with mock.patch.object(bolna, "get_agent", side_effect=[a, self.agent(self.NEW)]), \
+                mock.patch.object(bolna.requests, "put", lambda u, json=None, **k: put.update(body=json) or R()):
+            bolna.repoint_agent("a1", self.NEW)
+        self.assertEqual(put["body"]["agent_prompts"]["task_1"]["system_prompt"], bolna.system_prompt())
 
     def test_nothing_is_sent_when_the_agent_already_points_here(self):
         a = self.agent(self.NEW)
-        for t in a["agent_config"]["tasks"]:
-            t["tools_config"]["api_tools"]["tools"][0].pop("pre_call_message")
+        bolna.tune(a["agent_config"], self.NEW)
+        a["agent_prompts"]["task_1"]["system_prompt"] = bolna.system_prompt()
         with mock.patch.object(bolna, "get_agent", return_value=a), \
                 mock.patch.object(bolna.requests, "put", side_effect=AssertionError("must not PUT")):
             self.assertFalse(bolna.repoint_agent("a1", self.NEW)["changed"])
@@ -664,12 +733,13 @@ class Migration(unittest.TestCase):
             res = bolna.repoint_agent("a1", self.NEW, "tok123")
         text = __import__("json").dumps(put["body"])
         self.assertNotIn("Speak only in", text)
-        self.assertIn("switch with them", text)
+        self.assertEqual(put["body"]["agent_prompts"]["task_1"]["system_prompt"], bolna.system_prompt())
         params = put["body"]["agent_config"]["tasks"][0]["tools_config"]["api_tools"]["tools_params"]
         self.assertEqual(params["reschedule_appointment"]["headers"]["Authorization"], "Bearer tok123")
         self.assertEqual(params["someone_elses_tool"]["headers"]["Authorization"], "Bearer theirs")
 
     def test_transcript_comes_from_bolna_when_the_webhook_never_arrives(self):
+        server.CALLS.clear()
         server.WEB.clear()
         server.WEB.update(t=time.time() - 60, record=True, used=True)
         ex = {"id": "exec-9", "status": "completed", "error_message": "", "agent_llm_error": None,
@@ -682,6 +752,7 @@ class Migration(unittest.TestCase):
         self.assertIn("agent_llm_error", r["ended"])
 
     def test_a_call_still_in_progress_is_not_reported_early(self):
+        server.CALLS.clear()
         server.WEB.clear()
         server.WEB.update(t=time.time() - 60, record=True, used=True)
         with mock.patch.dict(os.environ, {"BOLNA_API_KEY": "bn-t", "BOLNA_AGENT_ID": "a1"}), \
@@ -689,15 +760,45 @@ class Migration(unittest.TestCase):
             self.assertIsNone(server.app.test_client().get("/api/web/call").get_json()["call"])
 
 
-class PromptLine(unittest.TestCase):
-    def test_every_earlier_language_line_is_replaced_by_the_current_one_and_it_settles(self):
-        old1 = "{rules}\n\nSpeak only in English for the whole call, including the first reply."
-        old2 = ("{rules}\n\nReply in the language the caller is speaking right now: English, Hindi or Kannada. "
-                "If the caller switches language, switch with them.")
-        for old in (old1, old2):
-            once = bolna._rewrite(old, "https://n.trycloudflare.com")
-            self.assertTrue(once.endswith(bolna.PROMPT_LANGUAGE))
-            self.assertEqual(once.count("Reply in the language"), 1)
-            self.assertNotIn("Speak only in", once)
-            self.assertEqual(bolna._rewrite(once, "https://n.trycloudflare.com"), once)  # a second pass changes nothing
-        self.assertIn("kal ke liye", bolna.PROMPT_LANGUAGE)
+class WebCallIds(unittest.TestCase):
+    def test_bolna_placeholders_are_not_call_ids(self):
+        for v in (None, "", "None", "null", "{call_sid}", "%(call_sid)s"):
+            self.assertIsNone(server.real_id(v))
+        self.assertEqual(server.real_id("CA123"), "CA123")
+
+    def test_tool_calls_of_one_web_call_land_on_one_call_and_the_next_web_call_gets_its_own(self):
+        server.CALLS.clear()
+        h = {"Authorization": f"Bearer {server.tool_token()}"}
+        c = server.app.test_client()
+        ids = []
+        for _ in range(2):
+            server.WEB.clear()
+            server.WEB.update(t=time.time(), record=True, used=False)
+            for _ in range(2):
+                c.post("/tool/reschedule", headers=h, json={"date_text": "kal", "call_sid": "None", "prompt_version": "1"})
+            ids.append(sorted(server.CALLS))
+        self.assertEqual(len(ids[0]), 1)
+        self.assertEqual(len(ids[1]), 2)
+        self.assertTrue(all(i.startswith("web-") for i in ids[1]))
+
+
+class TunnelDns(unittest.TestCase):
+    def test_a_name_counts_as_live_only_when_public_dns_answers(self):
+        from app import tunnel
+
+        class R:
+            def __init__(self, j): self.j = j
+            def json(self): return self.j
+
+        with mock.patch.object(tunnel.requests, "get", return_value=R({"Status": 3})):
+            self.assertFalse(tunnel.resolves("x.trycloudflare.com"))
+        with mock.patch.object(tunnel.requests, "get", return_value=R({"Status": 0, "Answer": [{"type": 1, "data": "1.2.3.4"}]})):
+            self.assertTrue(tunnel.resolves("x.trycloudflare.com"))
+        with mock.patch.object(tunnel.requests, "get", side_effect=tunnel.requests.ConnectionError()):
+            self.assertFalse(tunnel.resolves("x.trycloudflare.com"))
+
+    def test_both_tunnel_addresses_are_read(self):
+        from app import tunnel
+        self.assertEqual(tunnel.parse_url("abc.app.lhr.life tunneled with tls termination, https://abc.app.lhr.life",
+                                          "localhost.run"), "https://abc.app.lhr.life")
+        self.assertEqual(tunnel.parse_url("|  https://a-b-c.trycloudflare.com  |"), "https://a-b-c.trycloudflare.com")

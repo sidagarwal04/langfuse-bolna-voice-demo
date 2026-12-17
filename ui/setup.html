@@ -4,54 +4,74 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Set up the voice demo</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Inconsolata:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;550;600;650;700&display=swap">
+<link rel="stylesheet" href="/ui/base.css">
 <style>
-:root{--ink:#161600;--panel:#1F1F08;--line:#3A3A1E;--yellow:#FBFF56;--text:#F5F5EE;--soft:#CFCFBF;--mute:#A3A38E;--warn:#FF9F5A;--ok:#7BE08A}
-*{box-sizing:border-box}
-[hidden]{display:none !important}
-body{margin:0;background:var(--ink);color:var(--text);font:16px/1.5 Inter,system-ui,sans-serif}
-header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;padding:18px 28px;border-bottom:1px solid var(--line)}
-header h1{font-size:20px;font-weight:800;margin:0 auto 0 0}
-header h1 span{background:var(--yellow);color:var(--ink);padding:1px 8px}
-a.pill{font-size:13px;font-weight:600;padding:5px 12px;border-radius:999px;border:1px solid var(--yellow);color:var(--yellow);text-decoration:none}
-main{max-width:860px;margin:0 auto;padding:24px 28px 80px;display:flex;flex-direction:column;gap:16px}
-.lead{color:var(--soft);margin:0 0 4px}
-.step{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:20px 22px;display:flex;flex-direction:column;gap:12px}
-.step.done{border-color:#3d5a2a}
-.step h2{margin:0;font-size:17px;display:flex;gap:12px;align-items:center}
-.num{width:28px;height:28px;border-radius:50%;background:var(--yellow);color:var(--ink);display:grid;place-items:center;font-weight:800;font-size:14px;flex:none}
-.done .num{background:var(--ok)}
-.status{margin-left:auto;font-size:13px;font-weight:600;color:var(--mute)}
-.status.ok{color:var(--ok)} .status.bad{color:var(--warn)}
-p{margin:0;color:var(--soft)}
-.mute{color:var(--mute);font-size:14px}
-label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--mute)}
-input,select{font:inherit;background:var(--ink);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:9px 12px;width:100%}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-@media(max-width:640px){.grid{grid-template-columns:1fr}}
-button{font:inherit;cursor:pointer;border:0;border-radius:4px;padding:10px 18px;font-weight:700;background:var(--yellow);color:var(--ink);align-self:flex-start}
-button.ghost{background:transparent;color:var(--yellow);border:1px solid var(--yellow)}
-button:disabled{opacity:.4;cursor:default}
-code,pre{font:14px/1.5 Inconsolata,monospace;background:var(--ink);border:1px solid var(--line);border-radius:4px}
-code{padding:2px 6px}
-pre{padding:12px;margin:0;overflow:auto;max-height:260px;color:var(--soft)}
-.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.msg{font-size:14px;color:var(--soft);white-space:pre-wrap}
-.msg.bad{color:var(--warn)}
-details summary{cursor:pointer;color:var(--yellow);font-weight:600;font-size:14px}
+.wrap { max-width: 1240px; }
+main { padding-block: 40px 80px; }
+.lead { color: var(--soft); margin: 10px 0 28px; font-size: 15px; }
+.setup { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; align-items: start; }
+nav { position: sticky; top: 24px; display: grid; gap: 6px; }
+nav a { display: flex; gap: 12px; align-items: center; padding: 10px; color: var(--soft); text-decoration: none; border-radius: 10px; }
+nav a:hover, nav a[aria-current] { background: var(--lavender); color: var(--purple); }
+nav a::before { content: ""; border: 2px solid #bec0d3; width: 9px; height: 9px; border-radius: 50%; }
+nav a[aria-current]::before { border-color: var(--accent); }
+nav a.done::before { border-color: var(--ok); background: var(--ok); }
+.step { scroll-margin-top: 24px; padding: clamp(22px, 2.3vw, 32px); display: flex; flex-direction: column; gap: 18px; }
+.step + .step { margin-top: 20px; }
+.step h2 { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.num { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; font-size: 15px; background: var(--lavender); color: var(--purple); }
+.status { margin-left: auto; font-size: 12px; font-weight: 550; letter-spacing: 0; padding: 5px 10px; border-radius: 12px; background: var(--tint); color: var(--soft); }
+.status.ok, .done .num { background: #e7f9f3; color: var(--ok); }
+.status.bad { background: #fff5e7; color: var(--warn); }
+p, .msg { color: var(--soft); line-height: 1.65; }
+label { display: flex; flex-direction: column; gap: 7px; justify-content: flex-end; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+code { padding: 2px 6px; border-radius: 5px; background: var(--tint); }
+pre { overflow: auto; max-height: 260px; margin-top: 10px; }
+audio { max-width: 100%; }
+.msg { white-space: pre-wrap; }
+.msg.bad { color: var(--bad); }
+.msg:empty, .status:empty { display: none; }
+details { border-top: 1px solid var(--line); padding-top: 16px; }
+summary { cursor: pointer; color: var(--purple); font-weight: 550; }
+@media (max-width: 900px) {
+  .setup { display: block; }
+  nav { display: none; }
+}
+@media (max-width: 640px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .step { padding: 18px; gap: 14px; }
+  .step h2 { font-size: 16px; gap: 8px; }
+  .bar .button { min-height: 36px; font-size: 12px; padding: 6px 10px; }
+  main { padding-top: 24px; }
+}
 </style>
 </head>
 <body>
 <header>
-  <h1><span>Setup</span> voice demo</h1>
-  <a class="pill" href="/">Open the demo</a>
+  <div class="wrap bar">
+    <div class="brand"><svg aria-hidden="true"><use href="/ui/icons.svg#brand"/></svg>Rescheduler</div>
+    <a class="button" href="/">Open demo<svg aria-hidden="true"><use href="/ui/icons.svg#arrow"/></svg></a>
+  </div>
 </header>
-<main>
-  <p class="lead">Six steps, top to bottom. Only the browser demo? It already works with no setup: open the demo. Steps 2 to 6 are for real phone calls.</p>
+<main class="wrap">
+  <h1>Voice agent setup</h1>
+  <p class="lead">Connect Langfuse and Bolna for live calls. To practice without keys, <a href="/">open the demo</a>.</p>
 
+  <div class="setup">
+  <nav aria-label="Setup steps">
+    <a href="#s1">API keys</a>
+    <a href="#s2">Public address</a>
+    <a href="#s3">Langfuse prompts</a>
+    <a href="#sv">Voice</a>
+    <a href="#s4">Bolna agent</a>
+    <a href="#s5">Test call</a>
+  </nav>
+  <div>
   <section class="step" id="s1">
-    <h2><span class="num">1</span>Your keys <span class="status" id="st1"></span></h2>
-    <p class="mute">Saved to a local <code>.env</code> file on this laptop and never sent anywhere except Langfuse and Bolna (and OpenAI or Sarvam, only if you add those optional keys). Leave a box empty to keep what is saved.</p>
+    <h2><span class="num">1</span>API keys <span class="status" id="st1"></span></h2>
+    <p>Keys are stored in your local <code>.env</code> file and sent only to their providers. Leave a field empty to keep its saved value.</p>
     <div class="grid">
       <label>Langfuse region
         <select id="region"><option value="eu">EU (cloud.langfuse.com)</option><option value="us">US (us.cloud.langfuse.com)</option><option value="custom">Self hosted</option></select></label>
@@ -60,11 +80,11 @@ details summary{cursor:pointer;color:var(--yellow);font-weight:600;font-size:14p
       <label>Langfuse secret key<input id="lfsec" type="password" placeholder="sk-lf-..." autocomplete="off"></label>
       <label>Bolna API key<input id="bolna" type="password" placeholder="bn-..." autocomplete="off"></label>
     </div>
-    <details><summary>Optional keys for the browser mic demo only</summary>
-      <p class="mute" style="margin:8px 0">Phone calls run entirely on Bolna and never use these.</p>
+    <details><summary>Optional keys for practice calls</summary>
+      <p style="margin:8px 0">Use Sarvam for automatic language detection or OpenAI for live replies. Bolna calls use neither key.</p>
       <div class="grid">
-        <label>Sarvam API key (lets Auto detect Hindi, Kannada and English by voice)<input id="sarvam" type="password" placeholder="saved (leave empty to keep)" autocomplete="off"></label>
-        <label>OpenAI API key (a live model for the browser agent; empty uses a built-in stand-in)<input id="openai" type="password" placeholder="sk-..." autocomplete="off"></label>
+        <label>Sarvam API key<input id="sarvam" type="password" placeholder="Sarvam key" autocomplete="off"></label>
+        <label>OpenAI API key<input id="openai" type="password" placeholder="sk-..." autocomplete="off"></label>
       </div>
     </details>
     <div class="row"><button id="save">Save and check</button><span class="msg" id="m1"></span></div>
@@ -72,7 +92,7 @@ details summary{cursor:pointer;color:var(--yellow);font-weight:600;font-size:14p
 
   <section class="step" id="s2">
     <h2><span class="num">2</span>Public address for Bolna <span class="status" id="st2"></span></h2>
-    <p>Bolna calls your laptop mid-call. A free Cloudflare tunnel starts with this server and gives it an https address. Nothing to run.</p>
+    <p>Bolna needs a public HTTPS address to reach your server during calls. The server starts a Cloudflare tunnel automatically.</p>
     <p class="msg" id="m2">Checking...</p>
     <div id="install" hidden><p>Install it once, then restart <code>python server.py</code>:</p><pre>brew install cloudflared</pre></div>
   </section>
@@ -85,7 +105,7 @@ details summary{cursor:pointer;color:var(--yellow);font-weight:600;font-size:14p
 
   <section class="step" id="sv">
     <h2><span class="num">4</span>Pick a voice <span class="status" id="stv"></span></h2>
-    <p>Bolna lists the voices it can speak for a language. Pick one and it is used the next time you create the agent. Skip this to keep the default ElevenLabs voice.</p>
+    <p>Optional. Preview voices for your language, then save one for the next agent you create. Skip this step to keep the default voice.</p>
     <div class="grid">
       <label>Voice language<select id="vlang"><option value="en">English</option><option value="hi">Hindi</option><option value="kn">Kannada</option><option value="ta">Tamil</option><option value="bn">Bengali</option><option value="gu">Gujarati</option><option value="mr">Marathi</option></select></label>
       <label>Provider<select id="vprov" disabled></select></label>
@@ -98,7 +118,7 @@ details summary{cursor:pointer;color:var(--yellow);font-weight:600;font-size:14p
 
   <section class="step" id="s4">
     <h2><span class="num">5</span>Bolna agent <span class="status" id="st4"></span></h2>
-    <p>Creates the clinic agent with the reschedule tool, pointed at your address from step 2. The address changes whenever the server restarts, so create the agent again after a restart.</p>
+    <p>Connect the clinic agent and its rescheduling tool to the public address from step 2. The server checks for address changes on startup.</p>
     <div class="grid"><label>Caller language<select id="lang"><option value="en">English</option><option value="hi">Hindi</option></select></label></div>
     <div class="row"><button id="agent">Create agent</button><span class="msg" id="m4"></span></div>
     <details id="fn"><summary>If the tool is missing in the agent's Tools tab</summary>
@@ -108,16 +128,31 @@ details summary{cursor:pointer;color:var(--yellow);font-weight:600;font-size:14p
 
   <section class="step" id="s5">
     <h2><span class="num">6</span>Place a test call <span class="status" id="st5"></span></h2>
-    <p>Bolna calls this number. It uses whichever prompt is <code>production</code> in Langfuse right now. Then open the demo and tick Follow real Bolna calls.</p>
-    <label>Your phone number with country code<input id="phone" placeholder="+919876543210"></label>
-    <div class="row"><button id="call">Call me</button><a class="pill" href="/">Open the demo</a><span class="msg" id="m5"></span></div>
+    <p>Bolna will call this number using the current <code>production</code> prompt. To see the results, open the demo and turn on “Follow real Bolna calls”.</p>
+    <label>Phone number with country code<input id="phone" type="tel" placeholder="+919876543210"></label>
+    <div class="row"><button id="call">Call me</button><a class="button" href="/">Open demo</a><span class="msg" id="m5"></span></div>
   </section>
+  </div>
+  </div>
 </main>
 <script>
 const $ = s => document.querySelector(s);
+const steps = [...document.querySelectorAll("nav a")];
+function showCurrentStep() {
+  const bottom = window.scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
+  const current = bottom ? steps.at(-1) : steps.findLast(a => $(a.hash).getBoundingClientRect().top <= 70) || steps[0];
+  for (const link of steps) {
+    if (link === current) link.setAttribute("aria-current", "step");
+    else link.removeAttribute("aria-current");
+  }
+}
+window.addEventListener("scroll", showCurrentStep, {passive: true});
+showCurrentStep();
+document.querySelectorAll(".msg").forEach(el => el.setAttribute("role", "status"));
 const post = (u, b) => fetch(u, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(b || {})}).then(async r => ({ok: r.ok, ...(await r.json())}));
 function mark(n, ok, text, bad) {
   $("#s" + n).classList.toggle("done", !!ok);
+  $(`nav a[href="#s${n}"]`).classList.toggle("done", !!ok);
   const el = $("#st" + n); el.textContent = text || (ok ? "Done" : ""); el.className = "status " + (ok ? "ok" : bad ? "bad" : "");
 }
 $("#region").onchange = () => { $("#customwrap").hidden = $("#region").value !== "custom"; };

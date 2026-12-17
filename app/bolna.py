@@ -1,6 +1,6 @@
 """Everything the demo asks of the Bolna API: create the agent (with the reschedule
 tool attached), place a call, check the key."""
-import json
+import copy
 import os
 import re
 import time
@@ -12,14 +12,29 @@ from . import i18n
 API = os.environ.get("BOLNA_API_BASE", "https://api.bolna.ai")
 PROMPT = ("{rules}\n\n"
           "(Internal, never say this aloud. Call ID: {call_sid}. Prompt version: {prompt_version}.)")
-PROMPT_LANGUAGE = ("\n\nReply in the language the caller is speaking right now: English, Hindi or Kannada. "
-                   "If the caller switches language, switch with them. Hindi or Kannada words spelled in English "
-                   "letters (for example 'kal ke liye' or 'naale beku') count as that language: answer in it, "
-                   "in its own script. Do not fall back to English because of earlier turns.")
-OLD_LANGUAGE_LINE = re.compile(r"\n*(Speak only in \w+ for the whole call, including the first reply\."
-                               r"|Reply in the language the caller is speaking right now:.*?Do not fall back to English because of earlier turns\."
-                               r"|Reply in the language the caller is speaking right now:.*?switch with them\.)", re.S)
-AGENT_REV = "3"  # bump when the agent definition changes in a way existing agents need (tool token, prompt line)
+LANGS = ("en", "hi", "kn")
+# Bolna switches the ears, the voice and this prompt together when the caller changes language,
+# so each language's prompt only has to say which language to answer in.
+LANGUAGE_NOTE = {
+    None: "Reply in the language the caller is speaking: English, Hindi or Kannada.",
+    "en": "Reply in English. If the caller speaks Hindi or Kannada, reply in that language instead.",
+    "hi": ("The caller is speaking Hindi. Write every reply in Hindi, in Devanagari script. Everyday Hinglish "
+           "is fine, with words like appointment and clinic in English letters. Say dates the Hindi way, for "
+           "example शनिवार, उन्नीस दिसंबर, शाम चार बजे. Do not answer in English, even though these "
+           "instructions are in English."),
+    "kn": ("The caller is speaking Kannada. Write every reply in Kannada, in Kannada script. Words like "
+           "appointment and clinic may stay in English letters. Say dates the Kannada way, for example "
+           "ಶನಿವಾರ, ಹತ್ತೊಂಬತ್ತು ಡಿಸೆಂಬರ್. Do not answer in English, even though these instructions are in English."),
+}
+STILL_THERE = {"en": "Hey, are you still there?", "hi": "क्या आप अभी भी लाइन पर हैं?",
+               "kn": "ನೀವು ಇನ್ನೂ ಲೈನ್‌ನಲ್ಲಿದ್ದೀರಾ?"}
+TOOL_WAIT = {"en": "One moment, let me move that for you.", "hi": "एक पल, मैं आपकी appointment बदल रही हूँ।",
+             "kn": "ಒಂದು ಕ್ಷಣ, ನಿಮ್ಮ appointment ಬದಲಾಯಿಸುತ್ತಿದ್ದೇನೆ."}
+AGENT_REV = "5"  # bump when the agent definition changes in a way existing agents need (tool token, prompt, languages)
+
+
+def system_prompt(lang=None):
+    return PROMPT + "\n\n" + LANGUAGE_NOTE[lang]
 
 
 def _headers():
@@ -88,6 +103,73 @@ def synthesizer():
             "stream": True, "buffer_size": 250, "audio_format": "wav"}
 
 
+def voice_for(base, lang):
+    """The agent's voice, set to speak one language. Sarvam's Bulbul v4 Flash voices are built for a
+    single language, so a slot whose voice does not cover it gets Bulbul v3 Priya, which speaks all."""
+    syn = copy.deepcopy(base)
+    pc = syn.setdefault("provider_config", {})
+    if syn.get("provider") == "sarvam":
+        vid = str(pc.get("voice_id") or "")
+        if pc.get("model") == "bulbul:v4-flash" and f"_{lang}_" not in vid and not (lang in ("en", "hi") and "_enhi_" in vid):
+            pc.update(model="bulbul:v3", voice="Priya", voice_id="priya")
+        pc["language"] = lang
+    elif "language" in pc:
+        pc["language"] = lang
+    return syn
+
+
+def ears_for(base, lang):
+    """The transcriber for one language. Sarvam's Saaras covers English, Hindi and Kannada; another
+    provider is kept for English only."""
+    if (base or {}).get("provider") == "sarvam" or lang == "en":
+        return {"language": lang}
+    return {"provider": "sarvam", "model": "saaras:v4", "language": lang}
+
+
+def multilingual(tools_config, active="en"):
+    """English, Hindi and Kannada on one agent, switching on its own when the caller changes language.
+    Languages and voices someone set up in the dashboard are kept; the prompt for each is ours."""
+    old = tools_config.get("multilingual_config") or {}
+    langs = old.get("languages") if old.get("enabled") and isinstance(old.get("languages"), dict) else {}
+    out = {}
+    for code in dict.fromkeys(list(LANGS) + list(langs)):
+        entry = copy.deepcopy(langs.get(code) or {})
+        entry.setdefault("synthesizer", voice_for(tools_config.get("synthesizer") or synthesizer(), code))
+        entry.setdefault("transcriber", ears_for(tools_config.get("transcriber"), code))
+        if code in LANGUAGE_NOTE:
+            entry["system_prompt"] = system_prompt(code)
+        if code in i18n.STRINGS:
+            entry.setdefault("welcome_message", i18n.say(code, "welcome"))
+        out[code] = entry
+    return {"enabled": True, "active_language": active if active in out else "en",
+            "language_switch_trigger": "requested_or_auto_detected", "languages": out}
+
+
+def tune(cfg, public_url, language="en"):
+    """What every version of the agent must have, applied on create and on each re-point: the webhook
+    at this server, the three languages, system messages and our tool's wait line in each (Bolna picks
+    the one for the language the call is in), and a low temperature so the model keeps to the language
+    and the rules."""
+    cfg["webhook_url"] = f"{public_url}/bolna/webhook"
+    for task in cfg.get("tasks") or []:
+        tc = task.setdefault("tools_config", {})
+        tc["multilingual_config"] = multilingual(tc, language)
+        tconf = task.setdefault("task_config", {})
+        if not isinstance(tconf.get("check_user_online_message"), dict):
+            tconf["check_user_online_message"] = dict(STILL_THERE)
+        api = tc.get("api_tools") or {}
+        for tool in api.get("tools") or []:
+            if tool.get("name") == "reschedule_appointment":
+                tool["pre_call_message"] = dict(TOOL_WAIT)
+        params = (api.get("tools_params") or {}).get("reschedule_appointment")
+        if isinstance(params, dict) and params.get("pre_call_message"):
+            params["pre_call_message"] = None
+        llm = ((tc.get("llm_agent") or {}).get("llm_config")) or {}
+        if isinstance(llm.get("temperature"), (int, float)) and llm["temperature"] > 0.3:
+            llm["temperature"] = 0.2
+    return cfg
+
+
 def tts_options(language):
     """Providers and models Bolna offers for a language: GET /api/v1/voice-config/tts."""
     r = requests.get(f"{API}/api/v1/voice-config/tts", params={"language": language},
@@ -132,7 +214,7 @@ def get_agent(agent_id):
         return None
 
 
-DASHBOARD_KEYS = ("llm_agent", "synthesizer", "transcriber")
+DASHBOARD_KEYS = ("llm_agent", "synthesizer", "transcriber", "multilingual_config")
 
 
 def dashboard_settings(agent_json):
@@ -165,7 +247,7 @@ def agent_body(public_url, token, language="en", with_tools=True, inherit=None):
                       "llm_config": {"provider": LLM_PROVIDER(), "model": LLM_MODEL(),
                                      "max_tokens": 150, "temperature": 0.2}},
         "synthesizer": synthesizer(),
-        "transcriber": {"provider": "deepgram", "model": "nova-3", "language": language,
+        "transcriber": {"provider": "sarvam", "model": "saaras:v4", "language": language,
                         "stream": True, "encoding": "linear16", "sampling_rate": 16000,
                         "endpointing": 250},
         "input": {"provider": "plivo", "format": "wav"},
@@ -180,20 +262,18 @@ def agent_body(public_url, token, language="en", with_tools=True, inherit=None):
         tools_config[key] = value
     if with_tools:
         tools_config["api_tools"] = api_tools(public_url, token)
-    return {
-        "agent_config": {
-            "agent_name": "Maya, Sunrise Clinic rescheduler",
-            "agent_welcome_message": i18n.say(language, "welcome"),
-            "webhook_url": f"{public_url}/bolna/webhook",
-            "tasks": [{
-                "task_type": "conversation",
-                "toolchain": {"execution": "sequential", "pipelines": [["transcriber", "llm", "synthesizer"]]},
-                "tools_config": tools_config,
-                "task_config": {"call_terminate": 180, "hangup_after_silence": 10},
-            }],
-        },
-        "agent_prompts": {"task_1": {"system_prompt": PROMPT + PROMPT_LANGUAGE}},
+    cfg = {
+        "agent_name": "Maya, Sunrise Clinic rescheduler",
+        "agent_welcome_message": i18n.say(language, "welcome"),
+        "tasks": [{
+            "task_type": "conversation",
+            "toolchain": {"execution": "sequential", "pipelines": [["transcriber", "llm", "synthesizer"]]},
+            "tools_config": tools_config,
+            "task_config": {"call_terminate": 180, "hangup_after_silence": 10},
+        }],
     }
+    return {"agent_config": tune(cfg, public_url, language),
+            "agent_prompts": {"task_1": {"system_prompt": system_prompt()}}}
 
 
 def create_agent(public_url, token, language="en", inherit_from=None):
@@ -217,40 +297,40 @@ def create_agent(public_url, token, language="en", inherit_from=None):
 
 
 READ_ONLY = ("id", "agent_id", "agent_status", "created_at", "updated_at", "agent_prompts")
-TUNNEL_URL = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
-FILLER = "One moment, let me check that."
+ORIGIN = re.compile(r"https?://[^/]+")
 
 
-def _rewrite(node, new_url, token=None):
-    """Swaps every old quick-tunnel address for the new one, refreshes the tool's token, drops the
-    English-only filler line, and replaces the old 'speak only in X' line in the prompt."""
-    if isinstance(node, str):
-        s = TUNNEL_URL.sub(new_url, node)
-        if OLD_LANGUAGE_LINE.search(s) and not s.endswith(PROMPT_LANGUAGE):
-            s = OLD_LANGUAGE_LINE.sub("", s).rstrip() + PROMPT_LANGUAGE
-        return s
-    if isinstance(node, list):
-        return [_rewrite(x, new_url, token) for x in node]
-    if isinstance(node, dict):
-        out = {k: _rewrite(v, new_url, token) for k, v in node.items()
-               if not (k == "pre_call_message" and v == FILLER)}
-        if token and isinstance(out.get("url"), str) and out["url"].startswith(new_url):  # our tool, not someone else's
-            if "api_token" in out:
-                out["api_token"] = f"Bearer {token}"
-            if isinstance(out.get("headers"), dict) and "Authorization" in out["headers"]:
-                out["headers"]["Authorization"] = f"Bearer {token}"
-        return out
-    return node
+def _our_tool(cfg):
+    for task in cfg.get("tasks") or []:
+        params = (((task.get("tools_config") or {}).get("api_tools") or {}).get("tools_params") or {})
+        if isinstance(params.get("reschedule_appointment"), dict):
+            yield params["reschedule_appointment"]
+
+
+def _point(cfg, new_url, token=None):
+    """Our tool's address and token, set to this server. Other tools are left alone."""
+    for p in _our_tool(cfg):
+        p["url"] = f"{new_url}/tool/reschedule"
+        if token:
+            if "api_token" in p or not isinstance(p.get("headers"), dict) or "Authorization" not in p["headers"]:
+                p["api_token"] = f"Bearer {token}"
+            if isinstance(p.get("headers"), dict) and "Authorization" in p["headers"]:
+                p["headers"]["Authorization"] = f"Bearer {token}"
+    return cfg
 
 
 def agent_addresses(agent_json):
-    """Every quick-tunnel address the agent still points at (tool and webhook)."""
-    return sorted(set(TUNNEL_URL.findall(json.dumps(agent_json or {}))))
+    """The server addresses the agent calls: its webhook and our tool."""
+    j = agent_json or {}
+    cfg = j.get("agent_config") if isinstance(j.get("agent_config"), dict) else j
+    urls = [cfg.get("webhook_url")] + [p.get("url") for p in _our_tool(cfg)]
+    return sorted({m.group(0) for m in (ORIGIN.match(u) for u in urls if isinstance(u, str)) if m})
 
 
-def repoint_agent(agent_id, new_url, token=None):
-    """Points the existing agent's tool and webhook at the current address, in place. Everything else
-    (model, voice, ears, languages you added in the dashboard) is sent back as it was read."""
+def repoint_agent(agent_id, new_url, token=None, language=None):
+    """Points the existing agent's tool and webhook at the current address, in place, with our prompt and
+    the three languages. Everything else (model, voice, ears, languages you added in the dashboard) is
+    sent back as it was read."""
     j = get_agent(agent_id)
     if not isinstance(j, dict):
         return {"ok": False, "detail": "Could not read the agent from Bolna."}
@@ -261,7 +341,11 @@ def repoint_agent(agent_id, new_url, token=None):
     if not (isinstance(cfg.get("tasks"), list) and isinstance(prompts, dict)):
         return {"ok": False, "detail": "Bolna's agent reply has a shape this page does not know how to send back."}
     stale = [u for u in agent_addresses(j) if u != new_url]
-    body = {"agent_config": _rewrite(cfg, new_url, token), "agent_prompts": _rewrite(prompts, new_url, token)}
+    language = language or os.environ.get("BOLNA_LANGUAGE") or "en"
+    new_cfg = tune(_point(copy.deepcopy(cfg), new_url, token), new_url, language)
+    new_prompts = copy.deepcopy(prompts)
+    new_prompts.setdefault("task_1", {})["system_prompt"] = system_prompt()
+    body = {"agent_config": new_cfg, "agent_prompts": new_prompts}
     if not stale and body == {"agent_config": cfg, "agent_prompts": prompts}:
         return {"ok": True, "changed": False, "detail": "Already up to date."}
     try:
