@@ -208,6 +208,7 @@ def create_agent(public_url, token, language="en", inherit_from=None):
     return {"ok": False, "status": r.status_code, "detail": r.text[:600]}
 
 
+READ_ONLY = ("id", "agent_id", "agent_status", "created_at", "updated_at", "agent_prompts")
 TUNNEL_URL = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
 FILLER = "One moment, let me check that."
 
@@ -235,18 +236,27 @@ def repoint_agent(agent_id, new_url):
     j = get_agent(agent_id)
     if not isinstance(j, dict):
         return {"ok": False, "detail": "Could not read the agent from Bolna."}
-    if not (j.get("agent_config") and j.get("agent_prompts")):
+    # Bolna returns the agent flat (tasks and agent_prompts at the top level); an update wants it wrapped
+    # as agent_config + agent_prompts. Only fields Bolna itself generates are left out.
+    cfg = j["agent_config"] if isinstance(j.get("agent_config"), dict) else {k: v for k, v in j.items() if k not in READ_ONLY}
+    prompts = j.get("agent_prompts")
+    if not (isinstance(cfg.get("tasks"), list) and isinstance(prompts, dict)):
         return {"ok": False, "detail": "Bolna's agent reply has a shape this page does not know how to send back."}
     stale = [u for u in agent_addresses(j) if u != new_url]
     if not stale and FILLER not in json.dumps(j):
         return {"ok": True, "changed": False, "detail": "Already pointing at this address."}
-    body = {"agent_config": _rewrite(j["agent_config"], new_url), "agent_prompts": _rewrite(j["agent_prompts"], new_url)}
+    body = {"agent_config": _rewrite(cfg, new_url), "agent_prompts": _rewrite(prompts, new_url)}
     try:
         r = requests.put(f"{API}/v2/agent/{agent_id}", json=body, headers=_headers(), timeout=30)
     except requests.RequestException as exc:
         return {"ok": False, "detail": f"Could not reach Bolna: {type(exc).__name__}"}
-    return {"ok": r.status_code < 300, "changed": True, "status": r.status_code,
-            "detail": "" if r.status_code < 300 else r.text[:400], "was": stale}
+    if r.status_code >= 300:
+        return {"ok": False, "changed": False, "status": r.status_code, "detail": r.text[:400], "was": stale}
+    after = get_agent(agent_id)  # trust, but check: did the address really change?
+    if isinstance(after, dict) and [u for u in agent_addresses(after) if u != new_url]:
+        return {"ok": False, "changed": False, "status": r.status_code, "was": stale,
+                "detail": "Bolna accepted the update but the agent still shows the old address."}
+    return {"ok": True, "changed": True, "status": r.status_code, "detail": "", "was": stale}
 
 
 def delete_agent(agent_id):

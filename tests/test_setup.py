@@ -534,7 +534,8 @@ class Repoint(unittest.TestCase):
         def fake_put(url, json=None, headers=None, timeout=None):
             put.update(url=url, body=json); return R()
 
-        with mock.patch.object(bolna, "get_agent", return_value=self.agent()), mock.patch.object(bolna.requests, "put", fake_put):
+        reads = [self.agent(), self.agent(self.NEW)]  # before the update, and after it
+        with mock.patch.object(bolna, "get_agent", side_effect=reads), mock.patch.object(bolna.requests, "put", fake_put):
             res = bolna.repoint_agent("a1", self.NEW)
         self.assertTrue(res["ok"] and res["changed"])
         text = __import__("json").dumps(put["body"])
@@ -569,3 +570,41 @@ class Repoint(unittest.TestCase):
     def test_tool_has_no_english_filler(self):
         self.assertNotIn("pre_call_message", bolna.function_def("https://x.example", "t"))
         self.assertNotIn("pre_call_message", bolna.api_tools("https://x.example", "t")["tools"][0])
+
+    def flat(self, url):
+        """The shape Bolna's GET returns: tasks and agent_prompts at the top level, no agent_config wrapper."""
+        a = self.agent(url)
+        flat = dict(a["agent_config"], id="a1", agent_status="processed", created_at="x", updated_at="y")
+        flat["agent_prompts"] = a["agent_prompts"]
+        return flat
+
+    def test_bolnas_flat_agent_shape_is_wrapped_for_the_update(self):
+        put = {}
+
+        class R:
+            status_code = 200
+            text = ""
+
+        def fake_put(url, json=None, headers=None, timeout=None):
+            put["body"] = json; return R()
+
+        reads = [self.flat(self.OLD), self.flat(self.NEW)]
+        with mock.patch.object(bolna, "get_agent", side_effect=reads), mock.patch.object(bolna.requests, "put", fake_put):
+            res = bolna.repoint_agent("a1", self.NEW)
+        self.assertTrue(res["ok"])
+        self.assertEqual(set(put["body"]), {"agent_config", "agent_prompts"})
+        cfg = put["body"]["agent_config"]
+        for gone in ("id", "agent_status", "created_at", "updated_at", "agent_prompts"):
+            self.assertNotIn(gone, cfg)
+        self.assertEqual(cfg["agent_name"], "keep me")
+        self.assertNotIn("old-one", __import__("json").dumps(put["body"]))
+
+    def test_an_update_that_does_not_stick_is_reported_not_trusted(self):
+        class R:
+            status_code = 200
+            text = ""
+
+        reads = [self.flat(self.OLD), self.flat(self.OLD)]
+        with mock.patch.object(bolna, "get_agent", side_effect=reads), mock.patch.object(bolna.requests, "put", lambda *a, **k: R()):
+            res = bolna.repoint_agent("a1", self.NEW)
+        self.assertFalse(res["ok"])
